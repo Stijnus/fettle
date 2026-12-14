@@ -36,9 +36,9 @@
 
 [Screens](#screens) · [What's inside](#whats-inside) · [Disk Cleanup](#disk-cleanup) ·
 [Mac Health](#mac-health) · [Security](#security) · [App Updater](#app-updater) · [Settings](#settings) · [Safety model](#safety-model) ·
-[Install](#install) · [Build from source](#build-from-source) · [Tests](#tests) ·
-[Limitations](#limitations) · [Development](#development) · [Project layout](#project-layout) ·
-[License](#license)
+[Install](#install) · [Renamed from Fettle](#renamed-from-fettle) · [Changelog](CHANGELOG.md) ·
+[Build from source](#build-from-source) · [Tests](#tests) · [Limitations](#limitations) ·
+[Development](#development) · [Project layout](#project-layout) · [License](#license)
 
 ## Screens
 
@@ -225,9 +225,41 @@ xattr -dr com.apple.quarantine /Applications/Purr.app
 
 Requires macOS 14 Sonoma or later on Apple silicon.
 
-**Renamed from Fettle.** Purr keeps the same bundle identifier, copies your
-preferences and moves your history and settings across on first launch, so you can
-replace the old app without starting over. Release links point at the `Stijnus/purr` repository.
+**Renamed from Fettle in 1.6.0.** Existing Fettle installs update in place and keep
+their settings, ignore list, history and health readings. New downloads are called
+Purr. See [Renamed from Fettle](#renamed-from-fettle) for the migration details and
+[CHANGELOG.md](CHANGELOG.md) for the version history.
+
+## Renamed from Fettle
+
+Fettle became **Purr** in version 1.6.0 (December 2026). The app bundle is now
+`Purr.app` (formerly `Fettle.app`), and the icon, menu bar, in-app copy, screenshots
+and README use the Purr name. The repository and update feed moved from
+`Stijnus/fettle` to `Stijnus/purr`; the old GitHub URLs redirect to the new
+repository.
+
+The bundle identifier remains `com.fettle.app`. Keeping it means an update replaces
+the existing app in place instead of installing a second copy alongside Fettle, and
+the updater's bundle-identity check continues to pass.
+
+On first launch of a renamed build:
+
+- `~/Library/Application Support/Fettle` is moved to
+  `~/Library/Application Support/Purr`. Settings, the ignore list, history and
+  health readings are kept. If a Purr support folder already exists, migration does
+  not overwrite it.
+- Preferences stored under `fettle.*` keys are copied to the matching `purr.*` keys
+  when the new key is empty. Existing `purr.*` values take priority.
+- An installation still named `Fettle.app` is renamed to `Purr.app` after updating.
+  In Purr 1.6.2 and later, a helper waits for the updated app to exit, performs the
+  rename, and reopens the app from its new path.
+
+To update an existing Fettle installation, use **Check for Updates…** or **Download
+& Install** in Settings → Updates. Release archives for 1.6.1 and later contain both
+`Purr.app` and a byte-identical, signed compatibility copy named `Fettle.app`, so
+updaters from Fettle 1.5.x and Purr 1.6.0 can install the same release. The full
+history, including the 1.6.1 update fix and the 1.6.2 relaunch fix, is in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Build from source
 
@@ -382,8 +414,10 @@ This builds Release, signs the app, and writes to `dist/`:
 The ZIP contains both `Purr.app` and a byte-identical `Fettle.app` copy. Fettle
 1.5.x's updater only accepts the old name, while 1.6.0's only accepts the new one.
 Keep both roots in release archives so users on either side of the rename can
-install the update. Purr 1.6.1 and later locate the bundle by identity and move an
-installed `Fettle.app` to `Purr.app` on first launch after updating.
+install the update. Purr 1.6.2 and later locate the bundle by identity; after an
+update installed as `Fettle.app`, a helper waits for the app to exit, moves it to
+`Purr.app` and reopens it. Version 1.6.1 introduced this rename but could exit
+without reopening; 1.6.2 fixes that handoff.
 
 The version comes from `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in the Xcode
 project. Bump those first.
@@ -451,6 +485,7 @@ scripts/
   release.sh          Builds the signed app, DMG, zip and checksums (`make release`)
 Makefile              make / make test / make art / make clean / make icon / make release
 FEATURE-MATRIX.md     Module-by-module implementation and verification matrix
+CHANGELOG.md          Release history, starting with the Fettle → Purr rename
 ```
 
 ## License

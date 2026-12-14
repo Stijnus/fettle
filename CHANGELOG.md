@@ -1,0 +1,64 @@
+# Changelog
+
+Notable changes to **Purr**, the native macOS care utility formerly called Fettle.
+This history starts with the rename in 1.6.0. Each version links to its GitHub
+release, where the disk image, update ZIP and signed update feed are published.
+
+## [1.6.2] - 2026-12-14
+
+### Fixed
+
+- Fixed the one-time relaunch after updating from Fettle 1.5.x. The rename helper
+  now waits for the updated app to quit, moves `Fettle.app` to `Purr.app`, and
+  retries reopening the renamed app until LaunchServices accepts it.
+- Existing `Purr.app` installations, including 1.6.0 and 1.6.1, update in place
+  normally.
+
+### Release packaging
+
+- Release ZIPs still contain both `Purr.app` and a byte-identical, signed
+  `Fettle.app`, so Fettle 1.5.x and Purr 1.6.0 can both install the release.
+
+## [1.6.1] - 2026-12-14
+
+### Fixed
+
+- Fixed in-app updates from Fettle 1.5.x. Its updater required a top-level
+  `Fettle.app`, while 1.6.0's ZIP contained only `Purr.app`. Release ZIPs now ship
+  both names.
+- Update staging now finds the top-level app bundle by its current name and bundle
+  identity instead of a fixed filename.
+- Added a regression self-test that stages an update archive named `Fettle.app`.
+
+### Added
+
+- Added a one-time migration that renames an installed `Fettle.app` to `Purr.app`
+  after an in-place update. Version 1.6.1 renamed the bundle but could exit without
+  reopening it; 1.6.2 fixes the relaunch handoff.
+
+## [1.6.0] - 2026-12-14
+
+### Changed
+
+- Renamed the app from **Fettle** to **Purr**, including the app bundle, icon, menu
+  bar, in-app copy, screenshots and README.
+- Moved the repository and update feed from `Stijnus/fettle` to `Stijnus/purr`. The
+  old GitHub URLs redirect to the new repository.
+- Kept the bundle identifier `com.fettle.app` so existing installs remain upgrades
+  of the same app and update in place.
+- Added first-launch data migration: `~/Library/Application Support/Fettle` moves
+  to `~/Library/Application Support/Purr`. Settings, the ignore list, history and
+  health readings move with it. An existing Purr data folder is never overwritten.
+- Preferences under `fettle.*` keys are copied to matching `purr.*` keys when the
+  new key is empty. Existing `purr.*` values take priority.
+
+### Known issue
+
+- The 1.6.0 ZIP contained only `Purr.app`. Fettle 1.5.x's updater required
+  `Fettle.app` in the archive, so updates from 1.5.x failed. The compatibility
+  archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
+  1.6.2.
+
+[1.6.2]: https://github.com/Stijnus/purr/releases/tag/v1.6.2
+[1.6.1]: https://github.com/Stijnus/purr/releases/tag/v1.6.1
+[1.6.0]: https://github.com/Stijnus/purr/releases/tag/v1.6.0
