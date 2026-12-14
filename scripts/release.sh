@@ -25,9 +25,9 @@ DERIVED=.build-release
 DIST=dist
 
 VERSION=$(xcodebuild -project "$PROJECT" -scheme "$APP_NAME" -configuration Release \
-  -showBuildSettings 2>/dev/null | awk -F' = ' '/ MARKETING_VERSION /{print $2; exit}')
+  -derivedDataPath "$DERIVED" -showBuildSettings 2>/dev/null | awk -F' = ' '/ MARKETING_VERSION /{print $2; exit}')
 BUILD=$(xcodebuild -project "$PROJECT" -scheme "$APP_NAME" -configuration Release \
-  -showBuildSettings 2>/dev/null | awk -F' = ' '/ CURRENT_PROJECT_VERSION /{print $2; exit}')
+  -derivedDataPath "$DERIVED" -showBuildSettings 2>/dev/null | awk -F' = ' '/ CURRENT_PROJECT_VERSION /{print $2; exit}')
 [[ -n "$VERSION" ]] || { echo "Could not read MARKETING_VERSION" >&2; exit 1; }
 
 echo "==> Building $APP_NAME $VERSION ($BUILD)"
