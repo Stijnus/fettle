@@ -30,34 +30,29 @@ struct MenuBarPopoverView: View {
             Divider().opacity(0.5)
             footer
         }
-        .frame(width: 368, height: 530)
+        .frame(width: 368, height: 544)
         .background(Palette.background(scheme))
         .preferredColorScheme(app.settings.appearance.colorScheme)
     }
 
     private var header: some View {
-        HStack(spacing: 9) {
-            BrandMark(size: 28)
-            VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 10) {
+            BrandMark(size: 30)
+            VStack(alignment: .leading, spacing: 1) {
                 Text("Fettle").font(.system(size: 15, weight: .bold, design: .rounded))
-                Text(health.statusHeadline).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                Text(health.statusHeadline).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Button {
+            ActionIconButton(symbol: "gearshape", help: L("Settings"), size: 12.5) {
                 actions.settings()
-            } label: {
-                Image(systemName: "gearshape").font(.system(size: 11))
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help(L("Settings"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
 
     private var liveGrid: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 9) {
             HStack(spacing: 8) {
                 miniMetric(
                     icon: "cpu",
@@ -89,26 +84,24 @@ struct MenuBarPopoverView: View {
             HStack(spacing: 5) {
                 Circle()
                     .fill(health.isMonitoring ? Palette.green : Palette.amber)
-                    .frame(width: 5, height: 5)
+                    .frame(width: 5.5, height: 5.5)
                 Text(health.isMonitoring ? L("Live · every %d s", max(1, app.settings.sampleIntervalSeconds)) : L("Live readings paused"))
-                    .font(.system(size: 8.5, weight: .medium)).foregroundStyle(.tertiary)
+                    .font(.system(size: 9.5, weight: .medium)).foregroundStyle(.tertiary)
                 Spacer()
                 if let date = health.snapshot?.readAt {
-                    Text(L("Updated %@", HealthFormat.time(date))).font(.system(size: 8.5)).foregroundStyle(.tertiary)
+                    Text(L("Updated %@", HealthFormat.time(date))).font(.system(size: 9.5)).foregroundStyle(.tertiary)
                 }
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.card(scheme)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.stroke(scheme), lineWidth: 1))
+        .card(padding: 11, radius: 13)
     }
 
     private func miniMetric(icon: String, label: String, value: String, tint: Color) -> some View {
-        HStack(spacing: 7) {
-            IconTile(symbol: icon, tint: tint, size: 24)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(label).font(.system(size: 8.5, weight: .medium)).foregroundStyle(.secondary)
-                Text(value).font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        HStack(spacing: 8) {
+            IconTile(symbol: icon, tint: tint, size: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
+                Text(value).font(.system(size: 13.5, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
             }
             Spacer()
         }
@@ -116,11 +109,12 @@ struct MenuBarPopoverView: View {
     }
 
     private var alertSection: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let tint = health.highestSeverity.map(color(for:)) ?? .secondary
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(L("Needs attention")).font(.system(size: 9.5, weight: .semibold)).tracking(0.4).textCase(.uppercase).foregroundStyle(.secondary)
+                Text(L("Needs attention")).font(.system(size: 10, weight: .semibold)).tracking(0.4).textCase(.uppercase).foregroundStyle(.secondary)
                 Spacer()
-                Text("\(health.activeAlerts.count)").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.coral)
+                Text("\(health.activeAlerts.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.coral)
             }
             ForEach(health.activeAlerts.prefix(3)) { alert in
                 Button {
@@ -128,42 +122,42 @@ struct MenuBarPopoverView: View {
                     health.page = alert.kind.page
                     actions.open()
                 } label: {
-                    HStack(alignment: .top, spacing: 7) {
-                        Image(systemName: alert.kind.symbol).font(.system(size: 10)).foregroundStyle(color(for: alert.severity)).frame(width: 14)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(alert.title).font(.system(size: 10, weight: .semibold)).foregroundStyle(.primary).lineLimit(1)
-                            Text(alert.detail).font(.system(size: 8.5)).foregroundStyle(.secondary).lineLimit(2)
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: alert.kind.symbol).font(.system(size: 11)).foregroundStyle(color(for: alert.severity)).frame(width: 15)
+                        VStack(alignment: .leading, spacing: 1.5) {
+                            Text(alert.title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.primary).lineLimit(1)
+                            Text(alert.detail).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(2)
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").font(.system(size: 7, weight: .bold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(9)
-        .background(RoundedRectangle(cornerRadius: 10).fill((health.highestSeverity.map(color(for:)) ?? .secondary).opacity(0.08)))
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(tint.opacity(scheme == .dark ? 0.14 : 0.085)))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(tint.opacity(0.22), lineWidth: 1))
     }
 
     private var statusCard: some View {
         VStack(spacing: 7) {
             statusRow(icon: "battery.75", label: L("Battery"), value: batteryText, tint: Palette.green)
-            Divider().opacity(0.25)
+            Divider().opacity(0.3)
             statusRow(icon: "internaldrive", label: L("Drive"), value: driveText, tint: driveColor)
-            Divider().opacity(0.25)
+            Divider().opacity(0.3)
             statusRow(icon: "cpu", label: L("Busiest process"), value: busiestText, tint: Palette.blue)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.025)))
+        .card(padding: 11, radius: 13)
     }
 
     private func statusRow(icon: String, label: String, value: String, tint: Color) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 10)).foregroundStyle(tint).frame(width: 14)
-            Text(label).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
+            Image(systemName: icon).font(.system(size: 11)).foregroundStyle(tint).frame(width: 15)
+            Text(label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.secondary)
             Spacer()
-            Text(value).font(.system(size: 9.5, weight: .semibold)).lineLimit(1)
+            Text(value).font(.system(size: 10.5, weight: .semibold).monospacedDigit()).lineLimit(1)
         }
     }
 
@@ -188,58 +182,44 @@ struct MenuBarPopoverView: View {
     }
 
     private var quickActions: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L("Quick actions")).font(.system(size: 9.5, weight: .semibold)).tracking(0.4).textCase(.uppercase).foregroundStyle(.secondary)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                quickButton(icon: "sparkle.magnifyingglass", title: L("Scan")) { actions.scan() }
-                quickButton(icon: "speedometer", title: L("Speed Up & Optimize")) { actions.optimize() }
-                quickButton(icon: "wind", title: L("Quit Selected Apps")) { actions.freeMemory() }
-                quickButton(icon: "eject.fill", title: L("Eject All")) { actions.eject() }
+        VStack(alignment: .leading, spacing: 7) {
+            Text(L("Quick actions")).font(.system(size: 10, weight: .semibold)).tracking(0.4).textCase(.uppercase).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)], spacing: 7) {
+                MenuBarQuickButton(icon: "sparkle.magnifyingglass", tint: Palette.accent, title: L("Scan"), action: actions.scan)
+                MenuBarQuickButton(icon: "speedometer", tint: Palette.green, title: L("Speed Up & Optimize"), action: actions.optimize)
+                MenuBarQuickButton(icon: "xmark.app", tint: Palette.violet, title: L("Quit Selected Apps"), action: actions.freeMemory)
+                MenuBarQuickButton(icon: "eject.fill", tint: Palette.blue, title: L("Eject All"), action: actions.eject)
             }
         }
-    }
-
-    private func quickButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.accent)
-                Text(title).font(.system(size: 9, weight: .medium))
-                    .multilineTextAlignment(.center).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Palette.card(scheme)))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.stroke(scheme), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
     }
 
     private var toggles: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 9) {
             Toggle(isOn: Binding(get: { app.settings.backgroundMode }, set: { app.setBackgroundMode($0) })) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(L("Keep running in the menu bar")).font(.system(size: 10.5, weight: .medium))
-                    Text(L("Closing the window leaves Fettle available here.")).font(.system(size: 8.5)).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L("Keep running in the menu bar")).font(.system(size: 11, weight: .medium))
+                    Text(L("Closing the window leaves Fettle available here.")).font(.system(size: 9.5)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             .controlSize(.small)
+            .tint(Palette.accent)
             .frame(maxWidth: .infinity)
+            Divider().opacity(0.3)
             Toggle(isOn: Binding(get: { app.settings.openAtLogin }, set: { app.setOpenAtLogin($0) })) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(L("Open at login")).font(.system(size: 10.5, weight: .medium))
-                    Text(app.loginItemStatus).font(.system(size: 8.5)).foregroundStyle(.secondary).lineLimit(2)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L("Open at login")).font(.system(size: 11, weight: .medium))
+                    Text(app.loginItemStatus).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             .controlSize(.small)
+            .tint(Palette.accent)
             .frame(maxWidth: .infinity)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.025)))
+        .card(padding: 11, radius: 13)
     }
 
     private var footer: some View {
@@ -251,7 +231,7 @@ struct MenuBarPopoverView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(Palette.accent)
-            .controlSize(.small)
+            .controlSize(.regular)
             Spacer()
             Button {
                 actions.quit()
@@ -264,6 +244,7 @@ struct MenuBarPopoverView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .background(Palette.barSurface(scheme))
     }
 
     private func color(for severity: HealthSeverity) -> Color {
@@ -273,5 +254,44 @@ struct MenuBarPopoverView: View {
         case .good: return Palette.green
         case .info: return Palette.blue
         }
+    }
+}
+
+private struct MenuBarQuickButton: View {
+    var icon: String
+    var tint: Color
+    var title: String
+    var action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(hovering ? Palette.cardHover(scheme) : Palette.card(scheme))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(hovering ? tint.opacity(0.45) : Palette.stroke(scheme), lineWidth: 1)
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }

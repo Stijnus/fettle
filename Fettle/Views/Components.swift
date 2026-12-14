@@ -1,6 +1,20 @@
 import SwiftUI
 import AppKit
 
+enum Layout {
+    static let maxContentWidth: CGFloat = 1_120
+    static let horizontalPadding: CGFloat = 24
+}
+
+extension View {
+    /// Constrains content to a readable max width and centers it within the
+    /// detail pane so headers, search bars, banners and cards stay aligned.
+    func contentColumn(maxWidth: CGFloat = Layout.maxContentWidth) -> some View {
+        frame(maxWidth: maxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
+}
+
 enum Palette {
     static let accent = Color(red: 0.05, green: 0.63, blue: 0.60)
     static let accentBright = Color(red: 0.20, green: 0.82, blue: 0.75)
@@ -13,7 +27,15 @@ enum Palette {
     static let green = Color(red: 0.28, green: 0.70, blue: 0.45)
 
     static var brandGradient: LinearGradient {
-        LinearGradient(colors: [accentBright, accent, Color(red: 0.03, green: 0.38, blue: 0.46)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(
+            colors: [
+                Color(red: 0.357, green: 0.910, blue: 0.690),
+                Color(red: 0.122, green: 0.710, blue: 0.604),
+                Color(red: 0.043, green: 0.424, blue: 0.408)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 
     static var sidebarGradient: LinearGradient {
@@ -24,16 +46,32 @@ enum Palette {
         scheme == .dark ? Color(red: 0.055, green: 0.075, blue: 0.085) : Color(red: 0.945, green: 0.965, blue: 0.96)
     }
 
+    static func barSurface(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.072, green: 0.096, blue: 0.108) : Color(red: 0.968, green: 0.980, blue: 0.976)
+    }
+
     static func card(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.055) : Color.white.opacity(0.86)
+        scheme == .dark ? Color.white.opacity(0.055) : Color.white.opacity(0.92)
+    }
+
+    static func cardHover(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.09) : Color.white
     }
 
     static func cardStrong(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.085) : Color.white
+        scheme == .dark ? Color(red: 0.095, green: 0.122, blue: 0.136) : Color.white
     }
 
     static func stroke(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.07)
+        scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.075)
+    }
+
+    static func strokeHover(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.19) : Color.black.opacity(0.14)
+    }
+
+    static func link(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? accentBright : accent
     }
 
     static func tint(for category: ItemCategory) -> Color {
@@ -92,34 +130,105 @@ extension View {
 
 struct BrandMark: View {
     var size: CGFloat = 34
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(Palette.brandGradient)
-            WaveShape()
-                .stroke(Color.white.opacity(0.92), style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round))
-                .padding(size * 0.20)
-        }
-        .frame(width: size, height: size)
-        .shadow(color: Palette.accent.opacity(0.35), radius: size * 0.18, y: size * 0.06)
-    }
-}
 
-struct WaveShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.midY + rect.height * 0.06))
-        path.addCurve(
-            to: CGPoint(x: rect.midX, y: rect.midY),
-            control1: CGPoint(x: rect.minX + rect.width * 0.18, y: rect.midY - rect.height * 0.22),
-            control2: CGPoint(x: rect.midX - rect.width * 0.18, y: rect.midY + rect.height * 0.22)
+    var body: some View {
+        let corner = size * 0.24
+        ZStack {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(Palette.brandGradient)
+                .overlay(
+                    RadialGradient(
+                        colors: [Color.white.opacity(0.28), .clear],
+                        center: UnitPoint(x: 0.31, y: 0.16),
+                        startRadius: 0,
+                        endRadius: size * 0.68
+                    )
+                )
+            Canvas { context, canvasSize in
+                // Maps the 824pt inner body of scripts/make_icon.swift (100...924) into 0...canvasSize.
+                let s = min(canvasSize.width, canvasSize.height) / 824.0
+                let transform = CGAffineTransform(translationX: (520 - 100) * s, y: (528 - 100) * s)
+                    .rotated(by: -.pi * 0.22)
+                    .scaledBy(x: s, y: s)
+
+                var leaf = Path()
+                leaf.move(to: CGPoint(x: -250, y: 0))
+                leaf.addCurve(to: CGPoint(x: 300, y: 0), control1: CGPoint(x: -215, y: -245), control2: CGPoint(x: 160, y: -250))
+                leaf.addCurve(to: CGPoint(x: -250, y: 0), control1: CGPoint(x: 160, y: 250), control2: CGPoint(x: -215, y: 245))
+                leaf.closeSubpath()
+
+                var stem = Path()
+                stem.move(to: CGPoint(x: -235, y: 0))
+                stem.addQuadCurve(to: CGPoint(x: -330, y: 62), control: CGPoint(x: -290, y: 6))
+
+                var pulse = Path()
+                let pulsePts: [CGPoint] = [
+                    CGPoint(x: -205, y: 0), CGPoint(x: -75, y: 0), CGPoint(x: -42, y: 62),
+                    CGPoint(x: 2, y: -118), CGPoint(x: 48, y: 72), CGPoint(x: 80, y: 0), CGPoint(x: 215, y: 0)
+                ]
+                pulse.addLines(pulsePts)
+
+                context.drawLayer { layer in
+                    layer.fill(leaf.applying(transform), with: .color(.white))
+                    layer.stroke(
+                        stem.applying(transform),
+                        with: .color(.white),
+                        style: StrokeStyle(lineWidth: max(1.6, 36 * s), lineCap: .round)
+                    )
+                    layer.blendMode = .destinationOut
+                    let pulseWidth = size <= 30 ? max(1.5, 48 * s) : max(1.8, 38 * s)
+                    layer.stroke(
+                        pulse.applying(transform),
+                        with: .color(.black),
+                        style: StrokeStyle(lineWidth: pulseWidth, lineCap: .round, lineJoin: .round)
+                    )
+                }
+
+                // Four-point cleanup sparkles matching the app icon.
+                func sparklePath(center: CGPoint, radius r: CGFloat) -> Path {
+                    var p = Path()
+                    let pts = [
+                        CGPoint(x: 0, y: -r), CGPoint(x: r, y: 0),
+                        CGPoint(x: 0, y: r), CGPoint(x: -r, y: 0)
+                    ]
+                    let pinch: CGFloat = 0.16
+                    p.move(to: CGPoint(x: center.x + pts[0].x, y: center.y + pts[0].y))
+                    for i in 0..<4 {
+                        let next = pts[(i + 1) % 4]
+                        p.addQuadCurve(
+                            to: CGPoint(x: center.x + next.x, y: center.y + next.y),
+                            control: CGPoint(
+                                x: center.x + (pts[i].x + next.x) * pinch,
+                                y: center.y + (pts[i].y + next.y) * pinch
+                            )
+                        )
+                    }
+                    p.closeSubpath()
+                    return p
+                }
+
+                let topSparkle = sparklePath(
+                    center: CGPoint(x: (300 - 100) * s, y: (318 - 100) * s),
+                    radius: (size <= 30 ? 96 : 84) * s
+                )
+                context.fill(topSparkle, with: .color(.white.opacity(0.95)))
+                if size >= 34 {
+                    let bottomSparkle = sparklePath(
+                        center: CGPoint(x: (762 - 100) * s, y: (742 - 100) * s),
+                        radius: 46 * s
+                    )
+                    context.fill(bottomSparkle, with: .color(.white.opacity(0.92)))
+                }
+            }
+            .shadow(color: Color(red: 0.02, green: 0.26, blue: 0.25).opacity(0.32), radius: max(1, size * 0.05), y: max(0.5, size * 0.02))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.22), lineWidth: max(0.75, size * 0.022))
         )
-        path.addCurve(
-            to: CGPoint(x: rect.maxX, y: rect.midY - rect.height * 0.06),
-            control1: CGPoint(x: rect.midX + rect.width * 0.18, y: rect.midY - rect.height * 0.22),
-            control2: CGPoint(x: rect.maxX - rect.width * 0.18, y: rect.midY + rect.height * 0.18)
-        )
-        return path
+        .frame(width: size, height: size)
+        .shadow(color: Palette.accent.opacity(0.28), radius: size * 0.16, y: size * 0.05)
     }
 }
 
@@ -127,10 +236,17 @@ struct IconTile: View {
     var symbol: String
     var tint: Color
     var size: CGFloat = 34
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
+        let radius = size * 0.27
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-                .fill(tint.opacity(0.14))
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(tint.opacity(scheme == .dark ? 0.18 : 0.125))
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(tint.opacity(scheme == .dark ? 0.24 : 0.14), lineWidth: 0.75)
+                )
             Image(systemName: symbol)
                 .font(.system(size: size * 0.44, weight: .semibold))
                 .foregroundStyle(tint)
@@ -143,15 +259,130 @@ struct Pill: View {
     var text: String
     var icon: String?
     var tint: Color = Palette.accent
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         HStack(spacing: 4) {
-            if let icon { Image(systemName: icon).font(.system(size: 9, weight: .bold)) }
+            if let icon { Image(systemName: icon).font(.system(size: 9.5, weight: .bold)) }
             Text(text).font(.system(size: 10.5, weight: .semibold))
         }
         .foregroundStyle(tint)
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(tint.opacity(0.12)))
+        .background(
+            Capsule()
+                .fill(tint.opacity(scheme == .dark ? 0.16 : 0.115))
+                .overlay(Capsule().strokeBorder(tint.opacity(scheme == .dark ? 0.24 : 0.16), lineWidth: 0.75))
+        )
+    }
+}
+
+/// Compact 24×24 interactive icon button with subtle hover background and reliable hit target.
+struct ActionIconButton: View {
+    var symbol: String
+    var help: String
+    var tint: Color = .secondary
+    var size: CGFloat = 12
+    var action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .medium))
+                .foregroundStyle(hovering ? Color.primary : tint)
+                .frame(width: 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hovering ? Color.primary.opacity(0.08) : Color.clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Subtle tinted action link with a trailing arrow for in-app or System Settings jumps.
+struct SectionNavButton: View {
+    var title: String
+    var external: Bool = false
+    var action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                Image(systemName: external ? "arrow.up.forward" : "chevron.right")
+                    .font(.system(size: 8.5, weight: .bold))
+            }
+            .foregroundStyle(Palette.link(scheme))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(hovering ? Palette.accent.opacity(scheme == .dark ? 0.16 : 0.10) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Bordered ellipsis menu button matching the height and polish of `.controlSize(.large)` header buttons.
+struct HeaderMoreMenu<MenuContent: View>: View {
+    var helpText: String = L("More options")
+    @ViewBuilder var content: MenuContent
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        Menu {
+            content
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary.opacity(0.82))
+                .frame(width: 34, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(hovering ? Palette.cardHover(scheme) : Palette.cardStrong(scheme))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(hovering ? Palette.strokeHover(scheme) : Palette.stroke(scheme), lineWidth: 1)
+                        )
+                )
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(helpText)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Consistent solid-frosted surface for sticky bottom bars so scrolled rows never bleed through.
+struct BottomBarModifier: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        content
+            .background(Palette.barSurface(scheme))
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Palette.stroke(scheme))
+                    .frame(height: 1)
+            }
+    }
+}
+
+extension View {
+    func bottomBarSurface() -> some View {
+        modifier(BottomBarModifier())
     }
 }
 
@@ -177,6 +408,7 @@ struct ModuleHeader<Actions: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             IconTile(symbol: module.symbol, tint: module.tint, size: 48)
+                .padding(.top, 2)
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)
                     .font(.system(size: 27, weight: .bold, design: .rounded))
@@ -193,6 +425,7 @@ struct ModuleHeader<Actions: View>: View {
             HStack(spacing: 8) { actions }
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(1)
+                .padding(.top, 3)
         }
     }
 }
@@ -236,24 +469,36 @@ struct BannerView: View {
     var tint: Color = Palette.accent
     var actionTitle: String?
     var action: (() -> Void)?
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 24, height: 24)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .center, spacing: 12) {
+            IconTile(symbol: icon, tint: tint, size: 30)
+            VStack(alignment: .leading, spacing: 2.5) {
                 Text(title).font(.system(size: 12.5, weight: .semibold))
-                Text(message).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(message)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 10)
             if let actionTitle, let action {
-                Button(actionTitle, action: action).buttonStyle(.borderless).controlSize(.small)
+                Button(actionTitle, action: action)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .fixedSize()
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint.opacity(0.075)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.16), lineWidth: 1))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(tint.opacity(scheme == .dark ? 0.11 : 0.07))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(tint.opacity(scheme == .dark ? 0.24 : 0.18), lineWidth: 1)
+        )
     }
 }
 
@@ -371,11 +616,11 @@ struct SummaryCard<Middle: View>: View {
     private func factColumn(_ column: [SummaryFact]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(column.enumerated()), id: \.element.id) { index, fact in
-                if index > 0 { Divider().opacity(0.4) }
+                if index > 0 { Divider().opacity(0.35).padding(.horizontal, 6) }
                 SummaryFactRow(fact: fact)
             }
         }
-        .frame(width: 250)
+        .frame(minWidth: 185, idealWidth: 230, maxWidth: 250)
     }
 }
 
@@ -385,10 +630,11 @@ extension SummaryCard where Middle == EmptyView {
     }
 }
 
-/// The selected count and size with a Select All button, for a `SummaryCard`.
+/// The selected count and size with a Select All / Deselect All button, for a `SummaryCard`.
 struct SelectionSummary: View {
     var count: Int
     var bytes: Int64?
+    var allSelected: Bool = false
     var onSelectAll: () -> Void
 
     var body: some View {
@@ -402,10 +648,11 @@ struct SelectionSummary: View {
                     Text(Fmt.bytes(bytes))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
             }
             Button(action: onSelectAll) {
-                Label(L("Select All"), systemImage: "checkmark.circle")
+                Label(allSelected ? L("Deselect All") : L("Select All"), systemImage: allSelected ? "xmark.circle" : "checkmark.circle")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -428,12 +675,14 @@ struct SummaryLabel: View {
 
 struct SummaryFactRow: View {
     var fact: SummaryFact
+    @State private var hovering = false
 
     var body: some View {
         if let action = fact.action {
             Button(action: action) { row(chevron: true) }
                 .buttonStyle(.plain)
                 .help(fact.help ?? "")
+                .onHover { hovering = $0 }
         } else {
             row(chevron: false)
                 .help(fact.help ?? "")
@@ -444,7 +693,7 @@ struct SummaryFactRow: View {
         HStack(spacing: 10) {
             IconTile(symbol: fact.icon, tint: fact.tint, size: 26)
             Text(fact.label)
-                .font(.system(size: 11))
+                .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 6)
@@ -456,11 +705,16 @@ struct SummaryFactRow: View {
             if chevron {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(hovering ? fact.tint : Color.secondary.opacity(0.5))
             }
         }
-        .padding(.vertical, 7)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(chevron && hovering ? Color.primary.opacity(0.045) : Color.clear)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -475,11 +729,18 @@ struct InfoNote: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(tint)
-            (Text(title).fontWeight(.semibold).foregroundColor(.primary) + Text("  ") + Text(message).foregroundColor(.secondary))
-                .font(.system(size: 11))
-                .fixedSize(horizontal: false, vertical: true)
+            if title.isEmpty {
+                Text(message)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                (Text(title).fontWeight(.semibold).foregroundColor(.primary) + Text("  ") + Text(message).foregroundColor(.secondary))
+                    .font(.system(size: 11.5))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
         }
     }
@@ -594,22 +855,19 @@ struct ScanItemRow: View {
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 62, alignment: .trailing)
             HStack(spacing: 2) {
-                Button(action: onReveal) {
-                    Image(systemName: "magnifyingglass.circle")
+                if item.canReveal {
+                    ActionIconButton(symbol: "folder", help: L("Reveal in Finder"), size: 11.5, action: onReveal)
                 }
-                .buttonStyle(.plain)
-                .help(L("Reveal in Finder"))
-                Button(action: onInfo) {
-                    Image(systemName: "info.circle")
-                }
-                .buttonStyle(.plain)
-                .help(L("Show Details"))
+                ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
             }
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .opacity(hovering ? 1 : 0.35)
+            .opacity(hovering ? 1 : 0.55)
         }
+        .padding(.horizontal, 6)
         .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(hovering ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
+        )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu {
@@ -704,9 +962,10 @@ struct SkippedList: View {
             .buttonStyle(.plain)
             if expanded {
                 VStack(spacing: 0) {
-                    ForEach(skipped.prefix(60)) { entry in
+                    let entries = Array(skipped.prefix(60))
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "minus.circle").font(.system(size: 9)).foregroundStyle(.tertiary).padding(.top, 4)
+                            Image(systemName: "minus.circle").font(.system(size: 10)).foregroundStyle(.tertiary).padding(.top, 3)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(entry.path).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                 Text(entry.reason).font(.system(size: 10)).foregroundStyle(.secondary)
@@ -714,7 +973,9 @@ struct SkippedList: View {
                             Spacer()
                         }
                         .padding(.vertical, 4)
-                        Divider().opacity(0.4)
+                        if index < entries.count - 1 {
+                            Divider().opacity(0.35)
+                        }
                     }
                     if skipped.count > 60 {
                         Text("+ \(skipped.count - 60)").font(.system(size: 10)).foregroundStyle(.secondary).padding(.top, 6)
@@ -737,18 +998,21 @@ struct SelectionBar: View {
     var isEnabled: Bool
     var onPrimary: () -> Void
     var onClear: () -> Void
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 7) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.accent)
+                Image(systemName: count > 0 ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(count > 0 ? Palette.accent : .secondary)
                 Text(count == 0 ? L("Nothing selected") : L("%d items selected · %@", count, Fmt.bytes(bytes)))
                     .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(count > 0 ? .primary : .secondary)
                     .monospacedDigit()
             }
             if count > 0 {
-                Button(L("Clear"), action: onClear).buttonStyle(.borderless).controlSize(.small)
+                Button(L("Clear"), action: onClear)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
             }
             Spacer()
             Button(action: onPrimary) {
@@ -759,11 +1023,10 @@ struct SelectionBar: View {
             .controlSize(.large)
             .disabled(!isEnabled)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Layout.horizontalPadding)
         .padding(.vertical, 11)
-        .background(Palette.background(scheme))
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider().opacity(0.5) }
+        .contentColumn()
+        .bottomBarSurface()
     }
 }
 
@@ -797,15 +1060,28 @@ struct ConfirmationSheet: View {
         return typed.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == required.uppercased()
     }
 
+    private var confirmationSymbol: String {
+        if request.isPermanent { return "exclamationmark.triangle.fill" }
+        switch request.action {
+        case .moveSelectedToTrash, .emptyTrash, .removeApps, .deleteExternalTrash:
+            return "trash.fill"
+        case .repairFindings:
+            return "wrench.adjustable.fill"
+        case .clearBrowserData:
+            return "eraser.fill"
+        case .toggleLoginItem:
+            return "power"
+        case .permanentDelete:
+            return "exclamationmark.triangle.fill"
+        case .custom:
+            return "checkmark.shield.fill"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                ZStack {
-                    Circle().fill((request.isPermanent ? Palette.coral : Palette.accent).opacity(0.14)).frame(width: 44, height: 44)
-                    Image(systemName: request.isPermanent ? "exclamationmark.triangle.fill" : "arrow.down.to.line")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(request.isPermanent ? Palette.coral : Palette.accent)
-                }
+                IconTile(symbol: confirmationSymbol, tint: request.isPermanent ? Palette.coral : Palette.accent, size: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(request.title).font(.system(size: 19, weight: .bold, design: .rounded)).fixedSize(horizontal: false, vertical: true)
                     Text(request.message)
@@ -831,7 +1107,8 @@ struct ConfirmationSheet: View {
             if showItems {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(request.items.prefix(100)) { item in
+                        let previewItems = Array(request.items.prefix(100))
+                        ForEach(Array(previewItems.enumerated()), id: \.element.id) { index, item in
                             HStack(spacing: 8) {
                                 Text(item.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
                                 Text(item.displayPath).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -839,7 +1116,9 @@ struct ConfirmationSheet: View {
                                 Text(Fmt.bytes(item.size)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.secondary)
                             }
                             .padding(.vertical, 4)
-                            Divider().opacity(0.35)
+                            if index < previewItems.count - 1 {
+                                Divider().opacity(0.3)
+                            }
                         }
                         if request.items.count > 100 {
                             Text("+ \(request.items.count - 100)").font(.system(size: 10)).foregroundStyle(.secondary).padding(.top, 4)
@@ -898,12 +1177,11 @@ struct OutcomeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                ZStack {
-                    Circle().fill((outcome.failureCount > 0 ? Palette.amber : Palette.accent).opacity(0.14)).frame(width: 46, height: 46)
-                    Image(systemName: outcome.failureCount > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(outcome.failureCount > 0 ? Palette.amber : Palette.accent)
-                }
+                IconTile(
+                    symbol: outcome.failureCount > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                    tint: outcome.failureCount > 0 ? Palette.amber : Palette.accent,
+                    size: 46
+                )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(outcome.title).font(.system(size: 20, weight: .bold, design: .rounded))
                     Text(outcome.message).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -973,22 +1251,41 @@ struct DeleteTrashBar: View {
     var count: Int
     var bytes: Int64
     var action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "trash.fill").foregroundStyle(Palette.coral)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L("Trash is separate")).font(.system(size: 11.5, weight: .semibold))
-                Text(L("Emptying the Trash is its own confirmed action and is never part of routine cleanup.")).font(.system(size: 10)).foregroundStyle(.secondary)
+        HStack(spacing: 11) {
+            IconTile(symbol: "trash.fill", tint: Palette.coral, size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("Trash is separate")).font(.system(size: 12, weight: .semibold))
+                Text(L("Emptying the Trash is its own confirmed action and is never part of routine cleanup."))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            Spacer()
-            Text(L("%d items · %@", count, Fmt.bytes(bytes))).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(L("%d items · %@", count, Fmt.bytes(bytes)))
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(.secondary)
             Button(L("Empty Trash…"), action: action)
                 .buttonStyle(.bordered)
                 .tint(Palette.coral)
+                .controlSize(.regular)
                 .disabled(count == 0)
         }
-        .padding(11)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.coral.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.coral.opacity(0.16), lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Palette.cardStrong(scheme))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Palette.coral.opacity(scheme == .dark ? 0.11 : 0.055))
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Palette.coral.opacity(scheme == .dark ? 0.28 : 0.20), lineWidth: 1)
+        )
     }
 }

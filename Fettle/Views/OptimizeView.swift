@@ -15,8 +15,9 @@ struct OptimizeView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-                .padding(.horizontal, 24)
-                .padding(.top, 22)
+                .padding(.horizontal, Layout.horizontalPadding)
+                .contentColumn()
+                .padding(.top, 20)
                 .padding(.bottom, 12)
 
             if !model.isScanning, let entry = model.snapshot?.firstUnreadable {
@@ -28,13 +29,15 @@ struct OptimizeView: View {
                     actionTitle: L("Open Privacy Settings"),
                     action: { SystemActions.openPrivacySettings() }
                 )
-                .padding(.horizontal, 24)
-                .padding(.bottom, 8)
+                .padding(.horizontal, Layout.horizontalPadding)
+                .contentColumn()
+                .padding(.bottom, 10)
             }
 
             if model.isScanning {
                 ScanProgressBar(progress: model.progress, phase: model.phase) { model.cancel() }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
             }
 
@@ -64,9 +67,9 @@ struct OptimizeView: View {
                         }
                         .padding(.horizontal, 4)
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
                     .padding(.bottom, 24)
-                    .frame(maxWidth: 1_080, alignment: .leading)
+                    .contentColumn()
                 }
             } else if !model.isScanning {
                 EmptyStateView(
@@ -78,7 +81,7 @@ struct OptimizeView: View {
                 )
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.snapshot != nil {
@@ -217,10 +220,19 @@ struct OptimizeView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let route = check.route {
-                    Button(route.title) { model.open(route, app: app) }
-                        .buttonStyle(.link)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .padding(.top, 1)
+                    Button {
+                        model.open(route, app: app)
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Text(route.title)
+                            Image(systemName: "arrow.up.forward")
+                                .font(.system(size: 8.5, weight: .bold))
+                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Palette.link(scheme))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
                 }
             }
         }
@@ -246,25 +258,31 @@ struct OptimizeView: View {
                 HStack(spacing: 6) {
                     if !model.selectedAppPIDs.isEmpty {
                         Button(L("Clear")) { model.clearAppSelection() }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.bordered)
                             .controlSize(.small)
                     } else if backgroundCount > 0 {
                         Button(L("Select Background")) { model.selectBackgroundApps(query: query) }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
-                    Button(L("Activity Monitor")) { model.open(.activityMonitor, app: app) }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
+                    SectionNavButton(title: L("Activity Monitor"), external: true) {
+                        model.open(.activityMonitor, app: app)
+                    }
                 }
             }
             if apps.isEmpty {
                 emptyRow(query.isEmpty ? L("No running apps can be quit here right now.") : L("No results match the search."))
             } else {
                 VStack(spacing: 0) {
-                    ForEach(displayed) { process in
-                        appRow(process)
-                        Divider().opacity(0.35)
+                    ForEach(Array(displayed.enumerated()), id: \.element.id) { index, process in
+                        OptimizeAppRow(
+                            process: process,
+                            selected: model.selectedAppPIDs.contains(process.pid),
+                            onToggle: { model.toggleApp(process) }
+                        )
+                        if index < displayed.count - 1 {
+                            Divider().opacity(0.32)
+                        }
                     }
                 }
                 if apps.count > 8 {
@@ -285,80 +303,6 @@ struct OptimizeView: View {
         .card(padding: 18, radius: 16)
     }
 
-    private func appRow(_ process: ProcessReading) -> some View {
-        let selected = model.selectedAppPIDs.contains(process.pid)
-        return Button {
-            model.toggleApp(process)
-        } label: {
-            HStack(spacing: 11) {
-                CheckCircle(selected: selected, enabled: process.canManage && !process.isOwnProcess)
-                appIcon(for: process)
-                    .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(process.displayName)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        if process.isFrontmost {
-                            Pill(text: L("Frontmost"), tint: Palette.blue)
-                        }
-                        if process.stillLaunching {
-                            Pill(text: L("Still launching"), tint: Palette.coral)
-                        }
-                        if process.cpuPercent >= OptimizeScanner.heavyAppCPUThreshold {
-                            Pill(text: L("High CPU"), tint: Palette.amber)
-                        }
-                        if process.memoryBytes >= OptimizeScanner.heavyAppMemoryThreshold {
-                            Pill(text: L("Heavy memory"), tint: Palette.violet)
-                        }
-                    }
-                    if let bundleID = process.bundleID, !bundleID.isEmpty {
-                        Text(bundleID)
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                HStack(spacing: 14) {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(process.memoryText)
-                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(.primary)
-                        Text(L("Memory"))
-                            .font(.system(size: 9))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .frame(minWidth: 66, alignment: .trailing)
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(process.cpuText)
-                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(process.cpuPercent >= OptimizeScanner.heavyAppCPUThreshold ? Palette.amber : .secondary)
-                        Text(L("CPU"))
-                            .font(.system(size: 9))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .frame(minWidth: 46, alignment: .trailing)
-                }
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private func appIcon(for process: ProcessReading) -> some View {
-        if let app = NSRunningApplication(processIdentifier: process.pid), let icon = app.icon {
-            Image(nsImage: icon).resizable().interpolation(.high)
-        } else if let path = process.path {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().interpolation(.high)
-        } else {
-            IconTile(symbol: "app.fill", tint: Palette.blue, size: 28)
-        }
-    }
-
     // MARK: - Section 2: Startup agents
 
     private func startupAgentsCard(_ snapshot: OptimizeSnapshot) -> some View {
@@ -373,16 +317,16 @@ struct OptimizeView: View {
                 HStack(spacing: 6) {
                     if !model.selectedAgentIDs.isEmpty {
                         Button(L("Clear")) { model.clearAgentSelection() }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.bordered)
                             .controlSize(.small)
                     } else if !agents.isEmpty {
                         Button(L("Select All")) { model.selectAllAgents(query: query) }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
-                    Button(L("Open Login Items & Extensions")) { model.open(.loginItemsSettings, app: app) }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
+                    SectionNavButton(title: L("Open Login Items & Extensions"), external: true) {
+                        model.open(.loginItemsSettings, app: app)
+                    }
                 }
             }
             if agents.isEmpty {
@@ -391,63 +335,20 @@ struct OptimizeView: View {
                     : L("No results match the search."))
             } else {
                 VStack(spacing: 0) {
-                    ForEach(agents) { record in
-                        agentRow(record)
-                        Divider().opacity(0.35)
+                    ForEach(Array(agents.enumerated()), id: \.element.id) { index, record in
+                        OptimizeAgentRow(
+                            record: record,
+                            selected: model.selectedAgentIDs.contains(record.id),
+                            onToggle: { model.toggleAgent(record) }
+                        )
+                        if index < agents.count - 1 {
+                            Divider().opacity(0.32)
+                        }
                     }
                 }
             }
         }
         .card(padding: 18, radius: 16)
-    }
-
-    private func agentRow(_ record: LoginRecord) -> some View {
-        let selected = model.selectedAgentIDs.contains(record.id)
-        return HStack(spacing: 11) {
-            Button {
-                model.toggleAgent(record)
-            } label: {
-                HStack(spacing: 11) {
-                    CheckCircle(selected: selected, enabled: record.manageability == .manageable)
-                    IconTile(symbol: "person.badge.key.fill", tint: Palette.accent, size: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(record.name)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            if record.isLoaded {
-                                Pill(text: L("Loaded"), tint: Palette.green)
-                            }
-                            Pill(text: L("Reversible"), tint: .secondary)
-                        }
-                        HStack(spacing: 5) {
-                            Text(record.publisher).foregroundStyle(.secondary)
-                            if let detail = record.detail {
-                                Text("·").foregroundStyle(.quaternary)
-                                Text(detail).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
-                            }
-                        }
-                        .font(.system(size: 10.5))
-                    }
-                    Spacer(minLength: 8)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if let path = record.path {
-                Button {
-                    FileSafety.revealInFinder(URL(fileURLWithPath: path))
-                } label: {
-                    Image(systemName: "magnifyingglass.circle")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help(L("Reveal in Finder"))
-            }
-        }
-        .padding(.vertical, 6)
     }
 
     // MARK: - Section 3: Caches, logs & broken startup files
@@ -472,23 +373,23 @@ struct OptimizeView: View {
                     }
                     if !model.selectedCleanupIDs.isEmpty {
                         Button(L("Clear")) { model.clearCleanupSelection() }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.bordered)
                             .controlSize(.small)
                     } else if !items.isEmpty {
                         Button(L("Select All")) { model.selectAllCleanup(query: query) }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
-                    Button(L("Disk Cleanup")) { model.open(.diskCleanup, app: app) }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
+                    SectionNavButton(title: L("Disk Cleanup")) {
+                        model.open(.diskCleanup, app: app)
+                    }
                 }
             }
             if items.isEmpty {
                 emptyRow(query.isEmpty ? L("No safe caches or broken startup files were found.") : L("No results match the search."))
             } else {
                 VStack(spacing: 0) {
-                    ForEach(displayed) { item in
+                    ForEach(Array(displayed.enumerated()), id: \.element.id) { index, item in
                         ScanItemRow(
                             item: item,
                             selected: model.selectedCleanupIDs.contains(item.id),
@@ -499,7 +400,9 @@ struct OptimizeView: View {
                             onInfo: { detailItem = item },
                             onIgnore: { app.ignore(item) }
                         )
-                        Divider().opacity(0.35)
+                        if index < displayed.count - 1 {
+                            Divider().opacity(0.32)
+                        }
                     }
                 }
                 if items.count > 10 {
@@ -512,9 +415,9 @@ struct OptimizeView: View {
             }
             if snapshot.trashBytes > 0 {
                 HStack(spacing: 10) {
-                    Image(systemName: "trash").foregroundStyle(Palette.amber)
+                    IconTile(symbol: "trash.fill", tint: Palette.amber, size: 26)
                     Text(L("Trash holds %@ (%d items). Emptying the Trash stays a separate confirmed action in Disk Cleanup.", Fmt.bytes(snapshot.trashBytes), snapshot.trashCount))
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
@@ -522,8 +425,9 @@ struct OptimizeView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Palette.amber.opacity(0.08)))
+                .padding(11)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Palette.amber.opacity(scheme == .dark ? 0.12 : 0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.amber.opacity(0.22), lineWidth: 1))
             }
         }
         .card(padding: 18, radius: 16)
@@ -538,39 +442,15 @@ struct OptimizeView: View {
                 subtitle: L("Optional macOS user-level maintenance tools. No administrator password is used and no personal files are touched.")
             )
             VStack(spacing: 0) {
-                ForEach(snapshot.systemTasks) { task in
-                    let selected = model.selectedTaskIDs.contains(task.id)
-                    Button {
-                        model.toggleTask(task)
-                    } label: {
-                        HStack(alignment: .top, spacing: 11) {
-                            CheckCircle(selected: selected)
-                                .padding(.top, 2)
-                            IconTile(symbol: task.symbol, tint: Palette.accent, size: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 7) {
-                                    Text(task.title)
-                                        .font(.system(size: 12.5, weight: .medium))
-                                        .foregroundStyle(.primary)
-                                    Text(task.commandDisplay)
-                                        .font(.system(size: 9.5, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.primary.opacity(0.06)))
-                                }
-                                Text(task.detail)
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 7)
-                        .contentShape(Rectangle())
+                ForEach(Array(snapshot.systemTasks.enumerated()), id: \.element.id) { index, task in
+                    OptimizeTaskRow(
+                        task: task,
+                        selected: model.selectedTaskIDs.contains(task.id),
+                        onToggle: { model.toggleTask(task) }
+                    )
+                    if index < snapshot.systemTasks.count - 1 {
+                        Divider().opacity(0.32)
                     }
-                    .buttonStyle(.plain)
-                    Divider().opacity(0.35)
                 }
             }
         }
@@ -587,14 +467,16 @@ struct OptimizeView: View {
                     .font(.system(size: 12, weight: .medium))
             } else {
                 HStack(spacing: 7) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.accent)
+                    Image(systemName: model.selectedCount > 0 ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(model.selectedCount > 0 ? Palette.accent : .secondary)
                     Text(selectionSummaryText)
                         .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(model.selectedCount > 0 ? .primary : .secondary)
                         .monospacedDigit()
                 }
                 if model.selectedCount > 0 {
                     Button(L("Clear")) { model.deselectAll() }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
             }
@@ -609,11 +491,10 @@ struct OptimizeView: View {
             .controlSize(.large)
             .disabled(model.selectedCount == 0 || model.isWorking || model.isScanning)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Layout.horizontalPadding)
         .padding(.vertical, 11)
-        .background(Palette.background(scheme))
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider().opacity(0.5) }
+        .contentColumn()
+        .bottomBarSurface()
     }
 
     private var selectionSummaryText: String {
@@ -660,6 +541,193 @@ struct OptimizeView: View {
     }
 }
 
+// MARK: - Interactive Rows
+
+private struct OptimizeAppRow: View {
+    var process: ProcessReading
+    var selected: Bool
+    var onToggle: () -> Void
+    @State private var hovering = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(spacing: 11) {
+                CheckCircle(selected: selected, enabled: process.canManage && !process.isOwnProcess)
+                appIcon
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(process.displayName)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if process.isFrontmost {
+                            Pill(text: L("Frontmost"), tint: Palette.blue)
+                        }
+                        if process.stillLaunching {
+                            Pill(text: L("Still launching"), tint: Palette.coral)
+                        }
+                        if process.cpuPercent >= OptimizeScanner.heavyAppCPUThreshold {
+                            Pill(text: L("High CPU"), tint: Palette.amber)
+                        }
+                        if process.memoryBytes >= OptimizeScanner.heavyAppMemoryThreshold {
+                            Pill(text: L("Heavy memory"), tint: Palette.violet)
+                        }
+                    }
+                    if let bundleID = process.bundleID, !bundleID.isEmpty {
+                        Text(bundleID)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 16) {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(process.memoryText)
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                        Text(L("Memory"))
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(minWidth: 68, alignment: .trailing)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(process.cpuText)
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(process.cpuPercent >= OptimizeScanner.heavyAppCPUThreshold ? Palette.amber : .secondary)
+                        Text(L("CPU"))
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(minWidth: 48, alignment: .trailing)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(hovering ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+
+    @ViewBuilder
+    private var appIcon: some View {
+        if let app = NSRunningApplication(processIdentifier: process.pid), let icon = app.icon {
+            Image(nsImage: icon).resizable().interpolation(.high)
+        } else if let path = process.path {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().interpolation(.high)
+        } else {
+            IconTile(symbol: "app.fill", tint: Palette.blue, size: 28)
+        }
+    }
+}
+
+private struct OptimizeAgentRow: View {
+    var record: LoginRecord
+    var selected: Bool
+    var onToggle: () -> Void
+    @State private var hovering = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 11) {
+            Button(action: onToggle) {
+                HStack(spacing: 11) {
+                    CheckCircle(selected: selected, enabled: record.manageability == .manageable)
+                    IconTile(symbol: "person.badge.key.fill", tint: Palette.accent, size: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(record.name)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if record.isLoaded {
+                                Pill(text: L("Loaded"), tint: Palette.green)
+                            }
+                            Pill(text: L("Reversible"), tint: .secondary)
+                        }
+                        HStack(spacing: 5) {
+                            Text(record.publisher).foregroundStyle(.secondary)
+                            if let detail = record.detail {
+                                Text("·").foregroundStyle(.quaternary)
+                                Text(detail).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                            }
+                        }
+                        .font(.system(size: 10.5))
+                    }
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let path = record.path {
+                ActionIconButton(symbol: "folder", help: L("Reveal in Finder"), size: 11.5) {
+                    FileSafety.revealInFinder(URL(fileURLWithPath: path))
+                }
+                .opacity(hovering ? 1 : 0.55)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(hovering ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
+        )
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct OptimizeTaskRow: View {
+    var task: OptimizeSystemTask
+    var selected: Bool
+    var onToggle: () -> Void
+    @State private var hovering = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(alignment: .top, spacing: 11) {
+                CheckCircle(selected: selected)
+                    .padding(.top, 3)
+                IconTile(symbol: task.symbol, tint: Palette.accent, size: 28)
+                VStack(alignment: .leading, spacing: 2.5) {
+                    HStack(spacing: 7) {
+                        Text(task.title)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.primary)
+                        Text(task.commandDisplay)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.primary.opacity(0.065)))
+                    }
+                    Text(task.detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(hovering ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
 // MARK: - Confirmation Sheet
 
 struct OptimizeConfirmationSheet: View {
@@ -671,12 +739,7 @@ struct OptimizeConfirmationSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                ZStack {
-                    Circle().fill(Palette.accent.opacity(0.14)).frame(width: 44, height: 44)
-                    Image(systemName: "speedometer")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(Palette.accent)
-                }
+                IconTile(symbol: "speedometer", tint: Palette.accent, size: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("Apply %d optimizations?", plan.totalActions))
                         .font(.system(size: 19, weight: .bold, design: .rounded))
@@ -822,12 +885,11 @@ struct OptimizeOutcomeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                ZStack {
-                    Circle().fill((outcome.failureCount > 0 ? Palette.amber : Palette.accent).opacity(0.14)).frame(width: 46, height: 46)
-                    Image(systemName: outcome.failureCount > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(outcome.failureCount > 0 ? Palette.amber : Palette.accent)
-                }
+                IconTile(
+                    symbol: outcome.failureCount > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                    tint: outcome.failureCount > 0 ? Palette.amber : Palette.accent,
+                    size: 46
+                )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(outcome.title).font(.system(size: 20, weight: .bold, design: .rounded))
                     Text(outcome.message).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

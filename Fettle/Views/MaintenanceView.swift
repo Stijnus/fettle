@@ -19,13 +19,30 @@ struct MaintenanceView: View {
                 title: L("Maintenance"),
                 message: L("Fettle checks broken aliases, damaged preferences, invalid personal startup agents and leftovers from uninstalled apps. Uncertain items stay informational.")
             ) {
-                Toggle(L("Deep scan"), isOn: Binding(
-                    get: { model.deepScan },
-                    set: { model.setDeepScan($0) }
-                ))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .disabled(model.isScanning)
+                HStack(spacing: 7) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(model.deepScan ? Palette.amber : .secondary)
+                    Toggle(L("Deep scan"), isOn: Binding(
+                        get: { model.deepScan },
+                        set: { model.setDeepScan($0) }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .tint(Palette.amber)
+                    .disabled(model.isScanning)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(model.deepScan ? Palette.amber.opacity(scheme == .dark ? 0.14 : 0.09) : Palette.cardStrong(scheme))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(model.deepScan ? Palette.amber.opacity(0.34) : Palette.stroke(scheme), lineWidth: 1)
+                        )
+                )
                 .help(L("Include single-location leftovers and matching app-name folders for manual review."))
 
                 Button {
@@ -38,24 +55,29 @@ struct MaintenanceView: View {
                 .controlSize(.large)
                 .disabled(model.isScanning)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .contentColumn()
+            .padding(.top, 20)
             .padding(.bottom, 12)
 
             if !model.isScanning, let entry = model.report?.firstUnreadable {
                 BannerView(icon: "lock", title: L("Partial scan"), message: entry.path + " · " + entry.reason,
                            tint: Palette.amber, actionTitle: L("Open Privacy Settings"), action: { SystemActions.openPrivacySettings() })
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.bottom, 10)
             }
             if model.isScanning {
                 ScanProgressBar(progress: model.progress, phase: model.phase) { model.cancel() }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
             }
 
             if model.report != nil {
                 stats
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
                 if model.deepScan {
                     BannerView(
@@ -64,28 +86,42 @@ struct MaintenanceView: View {
                         message: L("Deep scan lists single-location leftovers and matching app-name folders for manual review. Select All never selects them, and removed items always move to the Trash."),
                         tint: Palette.amber
                     )
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.bottom, 8)
                 } else {
                     InfoNote(
                         icon: "shield.lefthalf.filled",
                         title: L("Repair covers your broken aliases, damaged preferences, invalid personal LaunchAgents and confirmed leftovers."),
                         message: L("System files, live preferences and security settings are never changed.")
                     )
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.bottom, 8)
                 }
+                let actionableIDs = Set(actionable.map(\.id))
+                let allActionableSelected = !actionableIDs.isEmpty && actionableIDs.isSubset(of: model.selectedIDs)
                 HStack(spacing: 8) {
                     Spacer()
                     Button { showSkipped = true } label: { Label(L("Skipped") + " \(model.skipped.count)", systemImage: "minus.circle") }
                         .buttonStyle(.borderless).controlSize(.small)
-                    Button { model.selectAll(query: app.searchText) } label: { Label(L("Select All"), systemImage: "checkmark.circle") }
-                        .buttonStyle(.bordered).controlSize(.small)
-                        .disabled(actionable.isEmpty)
+                    Button {
+                        if allActionableSelected {
+                            model.selectedIDs.subtract(actionableIDs)
+                        } else {
+                            model.selectAll(query: app.searchText)
+                        }
+                    } label: {
+                        Label(allActionableSelected ? L("Deselect All") : L("Select All"), systemImage: allActionableSelected ? "xmark.circle" : "checkmark.circle")
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(actionable.isEmpty)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, Layout.horizontalPadding)
+                .contentColumn()
                 .padding(.bottom, 6)
                 resultsList
+                    .contentColumn()
             } else if !model.isScanning {
                 EmptyStateView(
                     icon: "wrench.and.screwdriver",
@@ -94,8 +130,11 @@ struct MaintenanceView: View {
                     actionTitle: L("Run maintenance check"),
                     action: { model.startScan() }
                 )
+            } else {
+                Spacer(minLength: 0)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.report != nil {
@@ -125,7 +164,7 @@ struct MaintenanceView: View {
 
     private var stats: some View {
         var facts: [SummaryFact] = [
-            SummaryFact(icon: "link.badge.plus", label: L("Broken aliases"), value: "\(model.brokenAliases.count)", tint: Palette.amber, help: L("User-owned links only")),
+            SummaryFact(icon: "link.circle.fill", label: L("Broken aliases"), value: "\(model.brokenAliases.count)", tint: Palette.amber, help: L("User-owned links only")),
             SummaryFact(icon: "bolt.slash", label: L("Invalid startup agents"), value: "\(model.invalidAgents.count)", tint: Palette.coral, help: L("Personal LaunchAgents")),
             SummaryFact(icon: "doc.badge.gearshape", label: L("Broken preferences"), value: "\(model.brokenPreferences.count)", tint: Palette.blue),
             SummaryFact(icon: "questionmark.folder", label: L("Confirmed leftovers"), value: "\(model.leftovers.count)", tint: Palette.violet),

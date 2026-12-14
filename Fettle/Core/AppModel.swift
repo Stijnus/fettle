@@ -8,8 +8,29 @@ enum UpdateUIState: Equatable {
     case checking
     case upToDate(String)
     case available(UpdateFeed)
+    case downloading(UpdateFeed, progress: Double, status: String)
+    case readyToInstall(StagedUpdate)
+    case installing(UpdateFeed)
     case notConfigured
     case failed(String)
+
+    var feed: UpdateFeed? {
+        switch self {
+        case .available(let feed), .downloading(let feed, _, _), .installing(let feed):
+            return feed
+        case .readyToInstall(let staged):
+            return staged.feed
+        default:
+            return nil
+        }
+    }
+
+    var isBusy: Bool {
+        switch self {
+        case .checking, .downloading, .installing: return true
+        default: return false
+        }
+    }
 
     var message: String {
         switch self {
@@ -17,18 +38,11 @@ enum UpdateUIState: Equatable {
         case .checking: return L("Checking…")
         case .upToDate: return L("You are up to date.")
         case .available(let feed): return L("A newer version is available.") + " \(feed.version)"
+        case .downloading(_, _, let status): return status
+        case .readyToInstall(let staged): return L("Fettle %@ is verified and ready to install.", staged.feed.version)
+        case .installing(let feed): return L("Installing Fettle %@ and relaunching…", feed.version)
         case .notConfigured: return L("No signed release feed is configured. Add a feed URL and its Ed25519 public key to enable update checks.")
         case .failed(let reason): return reason
-        }
-    }
-
-    static func == (lhs: UpdateUIState, rhs: UpdateUIState) -> Bool {
-        switch (lhs, rhs) {
-        case (.idle, .idle), (.checking, .checking), (.notConfigured, .notConfigured): return true
-        case (.upToDate(let a), .upToDate(let b)): return a == b
-        case (.available(let a), .available(let b)): return a.version == b.version && a.url == b.url
-        case (.failed(let a), .failed(let b)): return a == b
-        default: return false
         }
     }
 }
@@ -76,6 +90,7 @@ final class AppModel: ObservableObject {
     @Published var loginItemError: String?
 
     private var globalTask: Task<Void, Never>?
+    private var updateTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var latestTrashRequest = UUID()
     private var trashTask: Task<Void, Never>?
@@ -388,6 +403,7 @@ final class AppModel: ObservableObject {
             ModuleSummary(id: .loginItems, bytes: 0, itemCount: loginItems.records.count, lastScan: loginItems.lastScan, note: loginItems.lastScan == nil ? L("No scan results yet.") : (loginItems.readableBackgroundItems ? nil : L("Partial scan"))),
             ModuleSummary(id: .security, bytes: 0, itemCount: security.snapshot?.attentionCount ?? 0, lastScan: security.snapshot?.readAt, note: security.snapshot.map { $0.attentionCount == 0 ? L("All protections on") : ($0.attentionCount == 1 ? L("1 protection needs attention") : L("%d protections need attention", $0.attentionCount)) } ?? L("Read-only")),
             ModuleSummary(id: .power, bytes: 0, itemCount: power.snapshot?.settings.count ?? 0, lastScan: power.snapshot?.readAt, note: power.snapshot == nil ? L("Read-only") : nil),
+            ModuleSummary(id: .permanentDelete, bytes: permanentDelete.totalBytes, itemCount: permanentDelete.items.count, lastScan: nil, note: permanentDelete.items.isEmpty ? L("A separate, deliberate erase.") : nil),
         ]
     }
 
@@ -493,6 +509,10 @@ final class AppModel: ObservableObject {
     }
 
     func checkForUpdates(manual: Bool) async {
+        cancelUpdateDownload(cleanupState: false)
+        if case .readyToInstall(let staged) = updateState {
+            SelfUpdater.cleanupStage(staged)
+        }
         updateState = .checking
         let result = await UpdateChecker.check(feedURL: settings.feedURL, publicKeyBase64: settings.publicKey)
         settings.lastUpdateCheck = Date()
@@ -512,6 +532,88 @@ final class AppModel: ObservableObject {
             updateState = .failed(L("The update feed could not be reached.") + " " + reason)
         case .invalidFeed:
             updateState = .failed(L("The update feed could not be verified."))
+        }
+    }
+
+    func startUpdateDownload(_ feed: UpdateFeed) {
+        let writable = SelfUpdater.canInstallInPlace()
+        guard writable.allowed else {
+            toast(writable.reason ?? L("Cannot update in place."))
+            return
+        }
+        guard SelfUpdater.canDownloadInApp(feed) else {
+            if let url = URL(string: feed.url) { SystemActions.open(url) }
+            return
+        }
+        cancelUpdateDownload(cleanupState: false)
+        if case .readyToInstall(let previous) = updateState {
+            SelfUpdater.cleanupStage(previous)
+        }
+        updateState = .downloading(feed, progress: 0.02, status: L("Downloading Fettle %@…", feed.version))
+        updateTask = Task { [weak self] in
+            do {
+                let staged = try await SelfUpdater.stageUpdate(feed: feed) { fraction, status in
+                    Task { @MainActor [weak self] in
+                        guard let self, case .downloading = self.updateState else { return }
+                        self.updateState = .downloading(feed, progress: fraction, status: status)
+                    }
+                }
+                guard let self, !Task.isCancelled else {
+                    SelfUpdater.cleanupStage(staged)
+                    return
+                }
+                self.updateState = .readyToInstall(staged)
+            } catch let error as SelfUpdateError {
+                guard let self else { return }
+                if error == .cancelled {
+                    self.updateState = .available(feed)
+                } else {
+                    self.updateState = .failed(error.localizedDescription)
+                    self.toast(error.localizedDescription)
+                }
+            } catch {
+                guard let self else { return }
+                if Task.isCancelled {
+                    self.updateState = .available(feed)
+                } else {
+                    let message = L("The update could not be downloaded.") + " " + error.localizedDescription
+                    self.updateState = .failed(message)
+                    self.toast(message)
+                }
+            }
+        }
+    }
+
+    func cancelUpdateDownload(cleanupState: Bool = true) {
+        let currentFeed = updateState.feed
+        updateTask?.cancel()
+        updateTask = nil
+        if cleanupState {
+            if case .readyToInstall(let staged) = updateState {
+                SelfUpdater.cleanupStage(staged)
+            }
+            if let currentFeed {
+                updateState = .available(currentFeed)
+            }
+        }
+    }
+
+    func installStagedUpdate(_ staged: StagedUpdate) {
+        updateState = .installing(staged.feed)
+        do {
+            _ = try SelfUpdater.launchInstaller(staged: staged)
+            // Stop monitoring cleanly and quit so the helper swaps the bundle and relaunches.
+            health.stopMonitoring()
+            NSApp.terminate(nil)
+        } catch let error as SelfUpdateError {
+            SelfUpdater.cleanupStage(staged)
+            updateState = .failed(error.localizedDescription)
+            toast(error.localizedDescription)
+        } catch {
+            SelfUpdater.cleanupStage(staged)
+            let message = L("Could not start the update helper.") + " " + error.localizedDescription
+            updateState = .failed(message)
+            toast(message)
         }
     }
 

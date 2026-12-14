@@ -28,8 +28,10 @@ struct HealthView: View {
                     }
                 }
             }
-            .padding(26)
-            .frame(maxWidth: 1_120, alignment: .leading)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .padding(.top, 22)
+            .padding(.bottom, 26)
+            .contentColumn()
         }
         .background(Palette.background(scheme))
         .sheet(isPresented: $showAllProcesses) {
@@ -72,54 +74,54 @@ struct HealthView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
-            IconTile(symbol: "waveform.path.ecg", tint: Palette.accent, size: 52)
+            IconTile(symbol: "waveform.path.ecg", tint: Palette.accent, size: 48)
+                .padding(.top, 2)
             VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
+                HStack(spacing: 9) {
                     Text(L("Mac Health"))
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .font(.system(size: 27, weight: .bold, design: .rounded))
                         .tracking(-0.4)
                     healthPill
                 }
                 Text(L("Live, read-only readings of the processor, memory, disks, battery and network. Nothing here changes a setting."))
-                    .font(.system(size: 12))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let snapshot = model.snapshot {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
                         Label(L("Updated %@", HealthFormat.time(snapshot.readAt)), systemImage: "clock")
                         Label(model.isMonitoring ? L("Every %d s", max(1, model.settings.sampleIntervalSeconds)) : L("Paused"), systemImage: model.isMonitoring ? "dot.radiowaves.left.and.right" : "pause.circle")
                         if snapshot.processCount > 0 { Label(L("%d processes", snapshot.processCount), systemImage: "list.bullet") }
                     }
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.tertiary)
                 }
             }
             Spacer(minLength: 10)
             VStack(alignment: .trailing, spacing: 7) {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Button {
                         model.settings.healthMonitoring.toggle()
                     } label: {
                         Label(model.isMonitoring ? L("Pause") : L("Resume"), systemImage: model.isMonitoring ? "pause.fill" : "play.fill")
                     }
                     .buttonStyle(.bordered)
+                    .controlSize(.large)
                     Button {
                         Task { await model.refreshNow(rescanDisks: true) }
                     } label: {
                         Label(L("Refresh"), systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.accent)
+                    .controlSize(.large)
                     .disabled(model.isSampling)
                 }
-                Button {
+                SectionNavButton(title: L("Open Sleep & Power")) {
                     app.select(.power)
-                } label: {
-                    Text(L("Open Sleep & Power"))
-                        .font(.system(size: 9.5))
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
             }
+            .padding(.top, 2)
         }
     }
 
@@ -127,57 +129,46 @@ struct HealthView: View {
         let severity = model.highestSeverity
         let color = severity.map(self.color(for:)) ?? .secondary
         let title = severity.map { $0 == .good ? L("All clear") : $0.title } ?? L("Reading this Mac…")
-        return HStack(spacing: 4) {
+        return HStack(spacing: 5) {
             Circle().fill(color).frame(width: 6, height: 6)
             Text(title)
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(.system(size: 10.5, weight: .semibold))
         }
         .foregroundStyle(color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(color.opacity(0.12)))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 3.5)
+        .background(
+            Capsule()
+                .fill(color.opacity(scheme == .dark ? 0.16 : 0.12))
+                .overlay(Capsule().strokeBorder(color.opacity(0.24), lineWidth: 0.75))
+        )
     }
 
     private func messageBanner(_ message: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "info.circle.fill").foregroundStyle(Palette.blue)
-            Text(message).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(message).font(.system(size: 11.5)).foregroundStyle(.secondary)
             Spacer()
-            Button {
+            ActionIconButton(symbol: "xmark.circle.fill", help: L("Close"), size: 12) {
                 model.message = nil
-            } label: {
-                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
             }
-            .buttonStyle(.plain)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.blue.opacity(0.08)))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Palette.blue.opacity(scheme == .dark ? 0.12 : 0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.blue.opacity(0.20), lineWidth: 1))
     }
 
     private var pageTabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 ForEach(HealthPage.allCases) { page in
-                    Button {
+                    HealthPageTabButton(page: page, isSelected: model.page == page) {
                         withAnimation(.easeOut(duration: 0.14)) { model.page = page }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: page.symbol).font(.system(size: 10.5, weight: .semibold))
-                            Text(page.title).font(.system(size: 11, weight: model.page == page ? .semibold : .medium))
-                        }
-                        .foregroundStyle(model.page == page ? Color.white : Color.primary.opacity(0.7))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(model.page == page ? Palette.accent : Palette.card(scheme))
-                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(model.page == page ? Color.clear : Palette.stroke(scheme), lineWidth: 1))
-                        )
                     }
-                    .buttonStyle(.plain)
                 }
             }
-            .padding(.vertical, 1)
+            .padding(.vertical, 2)
         }
     }
 
@@ -198,7 +189,8 @@ struct HealthView: View {
                         tint: Palette.blue,
                         severity: snapshot.cpu.severity,
                         points: model.liveSamples.map { TrendPoint(date: $0.date, value: $0.cpuPercent) },
-                        domain: 0...100
+                        domain: 0...100,
+                        action: { withAnimation(.easeOut(duration: 0.14)) { model.page = .cpu } }
                     )
                     HealthMetricCard(
                         icon: "memorychip",
@@ -208,7 +200,8 @@ struct HealthView: View {
                         tint: Palette.violet,
                         severity: snapshot.memory.severity,
                         points: model.liveSamples.map { TrendPoint(date: $0.date, value: $0.memoryTotalBytes > 0 ? Double($0.memoryUsedBytes) / Double($0.memoryTotalBytes) * 100 : 0) },
-                        domain: 0...100
+                        domain: 0...100,
+                        action: { withAnimation(.easeOut(duration: 0.14)) { model.page = .memory } }
                     )
                     HealthMetricCard(
                         icon: "internaldrive",
@@ -217,7 +210,8 @@ struct HealthView: View {
                         caption: snapshot.rootVolume?.name ?? L("No volume"),
                         tint: Palette.accent,
                         severity: diskSeverity(snapshot.rootVolume),
-                        points: model.liveSamples.map { TrendPoint(date: $0.date, value: Double($0.diskFreeBytes) / 1_000_000_000) }
+                        points: model.liveSamples.map { TrendPoint(date: $0.date, value: Double($0.diskFreeBytes) / 1_000_000_000) },
+                        action: { withAnimation(.easeOut(duration: 0.14)) { model.page = .disk } }
                     )
                     HealthMetricCard(
                         icon: "network",
@@ -226,7 +220,8 @@ struct HealthView: View {
                         caption: L("Down · %@ up", HealthFormat.rate(snapshot.network.sendRate)),
                         tint: Palette.green,
                         severity: .good,
-                        points: model.liveSamples.map { TrendPoint(date: $0.date, value: ($0.networkInBytesPerSecond + $0.networkOutBytesPerSecond) / 1_000_000) }
+                        points: model.liveSamples.map { TrendPoint(date: $0.date, value: ($0.networkInBytesPerSecond + $0.networkOutBytesPerSecond) / 1_000_000) },
+                        action: { withAnimation(.easeOut(duration: 0.14)) { model.page = .network } }
                     )
                 }
                 HStack(alignment: .top, spacing: 14) {
@@ -263,25 +258,28 @@ struct HealthView: View {
                 Spacer()
                 Text("\(model.activeAlerts.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.coral)
             }
-            ForEach(model.activeAlerts.prefix(4)) { alert in
+            let topAlerts = Array(model.activeAlerts.prefix(4))
+            ForEach(Array(topAlerts.enumerated()), id: \.element.id) { index, alert in
                 Button {
                     model.page = alert.kind.page
                 } label: {
                     HStack(alignment: .top, spacing: 9) {
                         IconTile(symbol: alert.kind.symbol, tint: color(for: alert.severity), size: 28)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(alert.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.primary)
-                            Text(alert.detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
+                            Text(alert.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary)
+                            Text(alert.detail).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
                         }
                         Spacer()
-                        Text(alert.severity.title).font(.system(size: 9, weight: .semibold)).foregroundStyle(color(for: alert.severity))
-                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
+                        Text(alert.severity.title).font(.system(size: 10, weight: .semibold)).foregroundStyle(color(for: alert.severity))
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .padding(.vertical, 4)
-                Divider().opacity(0.3)
+                if index < topAlerts.count - 1 {
+                    Divider().opacity(0.3)
+                }
             }
         }
         .card(padding: 14, radius: 14)
@@ -328,6 +326,9 @@ struct HealthView: View {
             HStack {
                 SectionTitle(title: L("Battery"), subtitle: nil)
                 Spacer()
+                SectionNavButton(title: L("Battery")) {
+                    withAnimation(.easeOut(duration: 0.14)) { model.page = .battery }
+                }
                 Image(systemName: battery.isPluggedIn ? "powerplug.fill" : "battery.75")
                     .foregroundStyle(battery.isPluggedIn ? Palette.green : Palette.amber)
             }
@@ -337,19 +338,19 @@ struct HealthView: View {
                     Text("%").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
                     Spacer()
                     Text(battery.isCharging ? L("Charging") : (battery.isPluggedIn ? L("Plugged in") : L("On battery")))
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(battery.isPluggedIn ? Palette.green : Palette.amber)
                 }
-                Text(battery.timeRemainingText).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Text(battery.timeRemainingText).font(.system(size: 11)).foregroundStyle(.secondary)
                 HStack {
-                    Text(L("Health")).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                    Text(L("Health")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                     Spacer()
-                    Text(battery.healthPercent.map { "\($0)%" } ?? "—").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    Text(battery.healthPercent.map { "\($0)%" } ?? "—").font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                 }
                 HStack {
-                    Text(L("Cycles")).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                    Text(L("Cycles")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                     Spacer()
-                    Text(battery.cycleCount.map(String.init) ?? "—").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    Text(battery.cycleCount.map(String.init) ?? "—").font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                 }
             } else {
                 Text(L("No internal battery is reported by this Mac.")).font(.system(size: 10.5)).foregroundStyle(.secondary)
@@ -363,19 +364,21 @@ struct HealthView: View {
             HStack {
                 SectionTitle(title: L("Drives"), subtitle: nil)
                 Spacer()
-                Button(L("Disk")) { model.page = .disk }.buttonStyle(.borderless).font(.system(size: 9.5))
+                SectionNavButton(title: L("Disk")) {
+                    withAnimation(.easeOut(duration: 0.14)) { model.page = .disk }
+                }
             }
             if snapshot.drives.isEmpty {
                 Text(L("No drive details were reported.")).font(.system(size: 10.5)).foregroundStyle(.secondary)
             } else {
                 ForEach(snapshot.drives.prefix(2)) { drive in
-                    HStack(spacing: 7) {
+                    HStack(spacing: 8) {
                         Image(systemName: drive.isSolidState ? "internaldrive.fill" : "externaldrive.fill")
-                            .font(.system(size: 12))
+                            .font(.system(size: 12.5))
                             .foregroundStyle(color(for: drive.severity))
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(drive.model).font(.system(size: 10.5, weight: .medium)).lineLimit(1)
-                            Text(drive.smartLabel).font(.system(size: 9)).foregroundStyle(color(for: drive.severity))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(drive.model).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                            Text(drive.smartLabel).font(.system(size: 10, weight: .medium)).foregroundStyle(color(for: drive.severity))
                         }
                         Spacer()
                     }
@@ -386,42 +389,46 @@ struct HealthView: View {
     }
 
     private func processPreview(title: String, processes: [ProcessReading], isMemory: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(title).font(.system(size: 12.5, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Button(L("All processes")) { showAllProcesses = true }
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 9.5))
+                SectionNavButton(title: L("All processes")) {
+                    showAllProcesses = true
+                }
             }
             if processes.isEmpty {
-                Text(L("No process readings yet.")).font(.system(size: 10.5)).foregroundStyle(.secondary).padding(.vertical, 14)
+                Text(L("No process readings yet.")).font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 14)
             } else {
                 ForEach(processes.prefix(5)) { process in
-                    HStack(spacing: 7) {
-                        Image(systemName: process.isApplication ? "app.fill" : "gearshape.2.fill")
-                            .font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 12)
-                        Text(process.displayName).font(.system(size: 10.5)).lineLimit(1)
+                    HStack(spacing: 8) {
+                        if process.isApplication {
+                            AppIconBadge(bundleID: process.bundleID, fallback: "app.fill", size: 15)
+                        } else {
+                            Image(systemName: "gearshape.2.fill")
+                                .font(.system(size: 10)).foregroundStyle(.secondary).frame(width: 15)
+                        }
+                        Text(process.displayName).font(.system(size: 11, weight: .medium)).lineLimit(1)
                         Spacer()
                         Text(isMemory ? process.memoryText : process.cpuText)
-                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(isMemory ? Palette.violet : Palette.blue)
                         if process.canManage {
                             Menu {
                                 Button(L("Quit")) { model.requestQuit(process, force: false) }
                                 Button(L("Force Quit"), role: .destructive) { model.requestQuit(process, force: true) }
                             } label: {
-                                Image(systemName: "ellipsis.circle").font(.system(size: 10))
+                                Image(systemName: "ellipsis.circle").font(.system(size: 11))
                             }
                             .menuStyle(.borderlessButton)
-                            .frame(width: 18)
+                            .frame(width: 20)
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 3)
                 }
             }
         }
-        .card(padding: 13, radius: 14)
+        .card(padding: 14, radius: 14)
     }
 
     private func notesCard(_ notes: [String]) -> some View {
@@ -584,18 +591,18 @@ struct HealthView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .top, spacing: 14) {
                         memoryGaugeCard(snapshot.memory)
-                            .frame(width: 270)
+                            .frame(width: 266)
                         VStack(spacing: 10) {
                             HStack(spacing: 10) {
                                 MetricTile(icon: "memorychip", label: L("In use"), value: Fmt.bytes(Int64(snapshot.memory.usedBytes)), caption: L("of %@", Fmt.bytes(Int64(snapshot.memory.totalBytes))), tint: Palette.violet)
                                 MetricTile(icon: "arrow.triangle.2.circlepath", label: L("Swap used"), value: Fmt.bytes(Int64(snapshot.memory.swapUsedBytes)), caption: snapshot.memory.swapTotalBytes > 0 ? L("of %@", Fmt.bytes(Int64(snapshot.memory.swapTotalBytes))) : L("No swap in use"), tint: Palette.amber)
                             }
                             memoryBreakdown(snapshot.memory)
-                            HStack {
+                            HStack(spacing: 8) {
                                 Button {
                                     model.showFreeMemory = true
                                 } label: {
-                                    Label(L("Quit Selected Apps…"), systemImage: "wind")
+                                    Label(L("Quit Selected Apps…"), systemImage: "xmark.app")
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(Palette.accent)
@@ -609,6 +616,7 @@ struct HealthView: View {
                             }
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     ChartCard(title: L("Memory in use"), subtitle: L("Percentage of physical memory, from live readings."), samples: model.liveSamples, metric: .memory, tint: Palette.violet, height: 150)
                     processSection(title: L("Largest memory users"), processes: snapshot.topMemory, isMemory: true)
                     VStack(alignment: .leading, spacing: 5) {
@@ -626,7 +634,8 @@ struct HealthView: View {
     }
 
     private func memoryGaugeCard(_ memory: MemoryReading) -> some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 10) {
+            Spacer(minLength: 4)
             ZStack {
                 Circle().stroke(Color.primary.opacity(0.07), lineWidth: 13)
                 Circle()
@@ -636,21 +645,22 @@ struct HealthView: View {
                         style: StrokeStyle(lineWidth: 13, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
-                VStack(spacing: 1) {
+                VStack(spacing: 2) {
                     Text(HealthFormat.percent(memory.usedFraction))
-                        .font(.system(size: 25, weight: .bold, design: .rounded)).monospacedDigit()
-                    Text(L("in use")).font(.system(size: 9)).foregroundStyle(.secondary)
+                        .font(.system(size: 26, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text(L("in use")).font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 132, height: 132)
+            .frame(width: 140, height: 140)
             HStack(spacing: 5) {
                 Circle().fill(color(for: memory.severity)).frame(width: 6, height: 6)
-                Text(memory.pressure.title).font(.system(size: 10, weight: .semibold)).foregroundStyle(color(for: memory.severity))
+                Text(memory.pressure.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(color(for: memory.severity))
             }
-            Text(L("Memory pressure from macOS")).font(.system(size: 9)).foregroundStyle(.tertiary)
+            Text(L("Memory pressure from macOS")).font(.system(size: 10)).foregroundStyle(.tertiary)
+            Spacer(minLength: 4)
         }
-        .frame(maxWidth: .infinity)
-        .card(padding: 15, radius: 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .card(padding: 16, radius: 16)
     }
 
     private func memoryBreakdown(_ memory: MemoryReading) -> some View {
@@ -726,29 +736,27 @@ struct HealthView: View {
                 Text(L("No volumes were reported.")).font(.system(size: 10.5)).foregroundStyle(.secondary)
             } else {
                 volumeHeader
-                ForEach(snapshot.volumes) { volume in
+                ForEach(Array(snapshot.volumes.enumerated()), id: \.element.id) { index, volume in
                     HStack(spacing: 8) {
                         Image(systemName: volume.isInternal ? "internaldrive.fill" : "externaldrive.fill")
-                            .font(.system(size: 11)).foregroundStyle(volume.isInternal ? Palette.accent : Palette.blue).frame(width: 16)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(volume.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                            Text(volume.mountPath).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                            .font(.system(size: 12)).foregroundStyle(volume.isInternal ? Palette.accent : Palette.blue).frame(width: 16)
+                        VStack(alignment: .leading, spacing: 1.5) {
+                            Text(volume.name).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                            Text(volume.mountPath).font(.system(size: 9.5, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(volume.filesystem).font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 104, alignment: .leading)
-                        Text(Fmt.bytes(volume.availableBytes)).font(.system(size: 9.5, weight: .medium).monospacedDigit()).frame(width: 72, alignment: .trailing)
-                        Text(Fmt.bytes(volume.totalBytes)).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).frame(width: 72, alignment: .trailing)
+                        Text(volume.filesystem).font(.system(size: 10)).foregroundStyle(.secondary).frame(width: 104, alignment: .leading)
+                        Text(Fmt.bytes(volume.availableBytes)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).frame(width: 72, alignment: .trailing)
+                        Text(Fmt.bytes(volume.totalBytes)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).frame(width: 72, alignment: .trailing)
                         ProgressView(value: min(1, volume.usedFraction)).tint(Palette.accent).frame(width: 52)
-                        Button {
+                        ActionIconButton(symbol: "folder", help: L("Open in Finder"), size: 11) {
                             SystemActions.openFolder(URL(fileURLWithPath: volume.mountPath))
-                        } label: {
-                            Image(systemName: "folder").font(.system(size: 9))
                         }
-                        .buttonStyle(.borderless)
-                        .help(L("Open in Finder"))
                     }
-                    .padding(.vertical, 4)
-                    Divider().opacity(0.25)
+                    .padding(.vertical, 5)
+                    if index < snapshot.volumes.count - 1 {
+                        Divider().opacity(0.28)
+                    }
                 }
             }
         }
@@ -762,9 +770,9 @@ struct HealthView: View {
             Text(L("Free")).frame(width: 72, alignment: .trailing)
             Text(L("Total")).frame(width: 72, alignment: .trailing)
             Text("").frame(width: 52)
-            Text("").frame(width: 20)
+            Text("").frame(width: 24)
         }
-        .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+        .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
         .padding(.bottom, 2)
     }
 
@@ -772,24 +780,24 @@ struct HealthView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle(title: L("Drives and SMART health"), subtitle: L("Read from diskutil and the drive's own SMART data."))
             if snapshot.drives.isEmpty {
-                Text(L("No physical drive details were reported.")).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Text(L("No physical drive details were reported.")).font(.system(size: 11)).foregroundStyle(.secondary)
             } else {
-                ForEach(snapshot.drives) { drive in
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            IconTile(symbol: drive.isSolidState ? "internaldrive.fill" : "externaldrive.fill", tint: color(for: drive.severity), size: 26)
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(drive.model).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                ForEach(Array(snapshot.drives.enumerated()), id: \.element.id) { index, drive in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 9) {
+                            IconTile(symbol: drive.isSolidState ? "internaldrive.fill" : "externaldrive.fill", tint: color(for: drive.severity), size: 28)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(drive.model).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
                                 Text("\(drive.isInternal ? L("Internal") : L("External")) · \(drive.busProtocol) · \(Fmt.bytes(drive.sizeBytes))")
-                                    .font(.system(size: 8.5)).foregroundStyle(.secondary).lineLimit(1)
+                                    .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
                             HStack(spacing: 5) {
                                 Circle().fill(color(for: drive.severity)).frame(width: 6, height: 6)
-                                Text(drive.smartLabel).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(color(for: drive.severity))
+                                Text(drive.smartLabel).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(color(for: drive.severity))
                             }
                         }
-                        HStack(spacing: 14) {
+                        HStack(spacing: 16) {
                             if let used = drive.percentageUsed { tinyStat(L("Wear"), "\(used)%") }
                             if let hours = drive.powerOnHours { tinyStat(L("Power-on"), "\(hours) h") }
                             if let cycles = drive.powerCycles { tinyStat(L("Cycles"), "\(cycles)") }
@@ -797,7 +805,9 @@ struct HealthView: View {
                             if let errors = drive.mediaErrors { tinyStat(L("Media errors"), "\(errors)") }
                             if let temperature = drive.temperatureCelsius { tinyStat(L("Temperature"), HealthFormat.temperature(temperature)) }
                         }
-                        Divider().opacity(0.25)
+                        if index < snapshot.drives.count - 1 {
+                            Divider().opacity(0.28)
+                        }
                     }
                     .padding(.vertical, 3)
                 }
@@ -807,9 +817,9 @@ struct HealthView: View {
     }
 
     private func tinyStat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(.system(size: 8)).foregroundStyle(.tertiary)
-            Text(value).font(.system(size: 9.5, weight: .medium).monospacedDigit())
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.system(size: 9.5)).foregroundStyle(.tertiary)
+            Text(value).font(.system(size: 10.5, weight: .medium).monospacedDigit())
         }
     }
 
@@ -822,7 +832,7 @@ struct HealthView: View {
                     if snapshot.battery.isPresent {
                         HStack(alignment: .top, spacing: 14) {
                             batteryGauge(snapshot.battery)
-                                .frame(width: 270)
+                                .frame(width: 266)
                             VStack(spacing: 10) {
                                 HStack(spacing: 10) {
                                     MetricTile(icon: "battery.75", label: L("Charge"), value: snapshot.battery.percent.map { "\($0)%" } ?? "—", caption: snapshot.battery.isCharging ? L("Charging") : (snapshot.battery.isPluggedIn ? L("Plugged in") : L("On battery")), tint: Palette.green)
@@ -838,6 +848,7 @@ struct HealthView: View {
                                 }
                             }
                         }
+                        .fixedSize(horizontal: false, vertical: true)
                         ChartCard(title: L("Battery charge"), subtitle: L("Live percentage while Fettle is open."), samples: model.liveSamples, metric: .battery, tint: Palette.green, height: 140)
                         HStack {
                             Button(L("Open Battery Settings")) { SystemActions.openSettings(.battery) }.buttonStyle(.bordered)
@@ -858,7 +869,8 @@ struct HealthView: View {
     }
 
     private func batteryGauge(_ battery: BatteryReading) -> some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 10) {
+            Spacer(minLength: 4)
             ZStack {
                 Circle().stroke(Color.primary.opacity(0.07), lineWidth: 13)
                 Circle()
@@ -868,21 +880,22 @@ struct HealthView: View {
                         style: StrokeStyle(lineWidth: 13, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
-                VStack(spacing: 1) {
+                VStack(spacing: 2) {
                     Text(battery.percent.map { "\($0)%" } ?? "—")
-                        .font(.system(size: 25, weight: .bold, design: .rounded)).monospacedDigit()
-                    Text(battery.isCharging ? L("Charging") : (battery.isPluggedIn ? L("Plugged in") : L("On battery"))).font(.system(size: 9)).foregroundStyle(.secondary)
+                        .font(.system(size: 26, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text(battery.isCharging ? L("Charging") : (battery.isPluggedIn ? L("Plugged in") : L("On battery"))).font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 132, height: 132)
+            .frame(width: 140, height: 140)
             HStack(spacing: 5) {
                 Circle().fill(color(for: battery.severity)).frame(width: 6, height: 6)
-                Text(battery.conditionText ?? L("Condition not reported")).font(.system(size: 10, weight: .semibold)).foregroundStyle(color(for: battery.severity))
+                Text(battery.conditionText ?? L("Condition not reported")).font(.system(size: 11, weight: .semibold)).foregroundStyle(color(for: battery.severity))
             }
-            Text(battery.timeRemainingText).font(.system(size: 9.5)).foregroundStyle(.tertiary)
+            Text(battery.timeRemainingText).font(.system(size: 10.5)).foregroundStyle(.tertiary)
+            Spacer(minLength: 4)
         }
-        .frame(maxWidth: .infinity)
-        .card(padding: 15, radius: 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .card(padding: 16, radius: 16)
     }
 
     // MARK: - Network
@@ -929,26 +942,28 @@ struct HealthView: View {
                     Text(L("Sent")).frame(width: 86, alignment: .trailing)
                     Text(L("Now")).frame(width: 118, alignment: .trailing)
                 }
-                .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                ForEach(snapshot.network.interfaces) { interface in
+                .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                ForEach(Array(snapshot.network.interfaces.enumerated()), id: \.element.id) { index, interface in
                     HStack(spacing: 8) {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 7) {
                             Circle().fill(interface.name == snapshot.network.primaryInterface ? Palette.green : Palette.blue.opacity(0.6)).frame(width: 6, height: 6)
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(interface.displayName).font(.system(size: 10.5, weight: .medium))
-                                Text(interface.name).font(.system(size: 8, design: .monospaced)).foregroundStyle(.tertiary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(interface.displayName).font(.system(size: 11, weight: .medium))
+                                Text(interface.name).font(.system(size: 9.5, design: .monospaced)).foregroundStyle(.tertiary)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(interface.address ?? "—").font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary).frame(width: 150, alignment: .leading).lineLimit(1).truncationMode(.middle)
+                        Text(interface.address ?? "—").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).frame(width: 150, alignment: .leading).lineLimit(1).truncationMode(.middle)
                             .textSelection(.enabled)
-                        Text(Fmt.bytes(Int64(interface.receivedBytes))).font(.system(size: 9).monospacedDigit()).frame(width: 86, alignment: .trailing)
-                        Text(Fmt.bytes(Int64(interface.sentBytes))).font(.system(size: 9).monospacedDigit()).frame(width: 86, alignment: .trailing)
+                        Text(Fmt.bytes(Int64(interface.receivedBytes))).font(.system(size: 10).monospacedDigit()).frame(width: 86, alignment: .trailing)
+                        Text(Fmt.bytes(Int64(interface.sentBytes))).font(.system(size: 10).monospacedDigit()).frame(width: 86, alignment: .trailing)
                         Text("\(HealthFormat.rate(interface.receiveRate)) ↓ \(HealthFormat.rate(interface.sendRate)) ↑")
-                            .font(.system(size: 8.5).monospacedDigit()).foregroundStyle(.secondary).frame(width: 118, alignment: .trailing)
+                            .font(.system(size: 9.5).monospacedDigit()).foregroundStyle(.secondary).frame(width: 118, alignment: .trailing)
                     }
-                    .padding(.vertical, 4)
-                    Divider().opacity(0.25)
+                    .padding(.vertical, 5)
+                    if index < snapshot.network.interfaces.count - 1 {
+                        Divider().opacity(0.28)
+                    }
                 }
             }
         }
@@ -1010,19 +1025,22 @@ struct HealthView: View {
                         Text(L("Battery")).frame(width: 62, alignment: .trailing)
                         Text(L("Pressure")).frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    ForEach(model.activity.latest(120)) { sample in
+                    .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                    let latestSamples = model.activity.latest(120)
+                    ForEach(Array(latestSamples.enumerated()), id: \.element.id) { index, sample in
                         HStack(spacing: 8) {
-                            Text(Fmt.dateTime(sample.date)).font(.system(size: 9.5)).foregroundStyle(.secondary).frame(width: 130, alignment: .leading)
-                            Text(String(format: "%.0f%%", sample.cpuPercent)).font(.system(size: 9.5, weight: .medium).monospacedDigit()).frame(width: 54, alignment: .trailing)
-                            Text(Fmt.bytes(Int64(sample.memoryUsedBytes))).font(.system(size: 9.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
-                            Text(Fmt.bytes(sample.diskFreeBytes)).font(.system(size: 9.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
-                            Text(HealthFormat.rate(sample.networkInBytesPerSecond + sample.networkOutBytesPerSecond)).font(.system(size: 9.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
-                            Text(sample.batteryPercent.map { "\($0)%" } ?? "—").font(.system(size: 9.5).monospacedDigit()).frame(width: 62, alignment: .trailing)
-                            Text(sample.memoryPressure.title).font(.system(size: 9)).foregroundStyle(color(for: sample.memoryPressure.severity)).frame(maxWidth: .infinity, alignment: .trailing)
+                            Text(Fmt.dateTime(sample.date)).font(.system(size: 10.5)).foregroundStyle(.secondary).frame(width: 130, alignment: .leading)
+                            Text(String(format: "%.0f%%", sample.cpuPercent)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).frame(width: 54, alignment: .trailing)
+                            Text(Fmt.bytes(Int64(sample.memoryUsedBytes))).font(.system(size: 10.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
+                            Text(Fmt.bytes(sample.diskFreeBytes)).font(.system(size: 10.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
+                            Text(HealthFormat.rate(sample.networkInBytesPerSecond + sample.networkOutBytesPerSecond)).font(.system(size: 10.5).monospacedDigit()).frame(width: 88, alignment: .trailing)
+                            Text(sample.batteryPercent.map { "\($0)%" } ?? "—").font(.system(size: 10.5).monospacedDigit()).frame(width: 62, alignment: .trailing)
+                            Text(sample.memoryPressure.title).font(.system(size: 10, weight: .medium)).foregroundStyle(color(for: sample.memoryPressure.severity)).frame(maxWidth: .infinity, alignment: .trailing)
                         }
-                        .padding(.vertical, 3)
-                        Divider().opacity(0.22)
+                        .padding(.vertical, 4)
+                        if index < latestSamples.count - 1 {
+                            Divider().opacity(0.25)
+                        }
                     }
                 }
                 .card(padding: 14, radius: 14)
@@ -1067,6 +1085,40 @@ struct HealthView: View {
 
 // MARK: - Shared health components
 
+private struct HealthPageTabButton: View {
+    var page: HealthPage
+    var isSelected: Bool
+    var action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: page.symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isSelected ? Color.white : (hovering ? Palette.link(scheme) : Color.primary.opacity(0.62)))
+                Text(page.title)
+                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? Color.white : (hovering ? Color.primary : Color.primary.opacity(0.76)))
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6.5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Palette.accent : (hovering ? Palette.cardHover(scheme) : Palette.card(scheme)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(isSelected ? Color.clear : (hovering ? Palette.strokeHover(scheme) : Palette.stroke(scheme)), lineWidth: 1)
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
 struct HealthMetricCard: View {
     var icon: String
     var label: String
@@ -1076,24 +1128,49 @@ struct HealthMetricCard: View {
     var severity: HealthSeverity
     var points: [TrendPoint]
     var domain: ClosedRange<Double>? = nil
+    var action: (() -> Void)? = nil
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
 
     var body: some View {
+        Group {
+            if let action {
+                Button(action: action) { cardBody }
+                    .buttonStyle(.plain)
+                    .onHover { hovering = $0 }
+            } else {
+                cardBody
+            }
+        }
+    }
+
+    private var cardBody: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Image(systemName: icon).font(.system(size: 10.5)).foregroundStyle(tint)
-                Text(label).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: icon).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(tint)
+                Text(label).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Circle().fill(color).frame(width: 5, height: 5)
+                Circle().fill(color).frame(width: 6, height: 6)
             }
-            Text(value).font(.system(size: 21, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
-            Text(caption).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+            Text(value).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(caption).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
             if points.count > 2 {
                 Sparkline(points: points, tint: tint, domain: domain)
                     .frame(height: 26)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card(padding: 11, radius: 13)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(hovering ? Palette.cardHover(scheme) : Palette.card(scheme))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(hovering ? tint.opacity(0.45) : Palette.stroke(scheme), lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(hovering ? (scheme == .dark ? 0.24 : 0.065) : (scheme == .dark ? 0.16 : 0.04)), radius: hovering ? 10 : 8, y: hovering ? 4 : 3)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var color: Color {
@@ -1327,8 +1404,8 @@ struct ProcessTable: View {
                 Text(L("Memory")).frame(width: 80, alignment: .trailing)
                 Text(L("Actions")).frame(width: 92, alignment: .trailing)
             }
-            .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-            .padding(.vertical, 4)
+            .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            .padding(.vertical, 5)
             Divider()
             if scrollable {
                 ScrollView {
@@ -1346,46 +1423,48 @@ struct ProcessTable: View {
 
     @ViewBuilder
     private var rows: some View {
-        ForEach(processes) { process in
+        ForEach(Array(processes.enumerated()), id: \.element.id) { index, process in
             HStack(spacing: 8) {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     if process.isApplication {
-                        AppIconBadge(bundleID: process.bundleID, fallback: "app.fill", size: 14)
+                        AppIconBadge(bundleID: process.bundleID, fallback: "app.fill", size: 16)
                     } else {
                         Image(systemName: "gearshape.2.fill")
-                            .font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 14)
+                            .font(.system(size: 10)).foregroundStyle(.secondary).frame(width: 16)
                     }
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(process.displayName).font(.system(size: 10.5, weight: .medium)).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(process.displayName).font(.system(size: 11, weight: .medium)).lineLimit(1)
                         Text(process.bundleID ?? process.path ?? "pid \(process.pid)")
-                            .font(.system(size: 8, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                            .font(.system(size: 9.5, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(process.cpuText).font(.system(size: 9.5, weight: .medium).monospacedDigit()).foregroundStyle(isMemory ? .secondary : Palette.blue).frame(width: 58, alignment: .trailing)
-                Text(process.memoryText).font(.system(size: 9.5, weight: .medium).monospacedDigit()).foregroundStyle(isMemory ? Palette.violet : .secondary).frame(width: 80, alignment: .trailing)
+                Text(process.cpuText).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(isMemory ? .secondary : Palette.blue).frame(width: 58, alignment: .trailing)
+                Text(process.memoryText).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(isMemory ? Palette.violet : .secondary).frame(width: 80, alignment: .trailing)
                 HStack(spacing: 4) {
                     Button(L("Quit")) {
                         if let onRequestQuit { onRequestQuit(process, false) } else { model.requestQuit(process, force: false) }
                     }
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 9))
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
                     .disabled(!process.canManage)
                     Menu {
                         Button(L("Force Quit"), role: .destructive) {
                             if let onRequestQuit { onRequestQuit(process, true) } else { model.requestQuit(process, force: true) }
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle").font(.system(size: 9))
+                        Image(systemName: "ellipsis.circle").font(.system(size: 11))
                     }
                     .menuStyle(.borderlessButton)
-                    .frame(width: 18)
+                    .frame(width: 20)
                     .disabled(!process.canManage)
                 }
                 .frame(width: 92, alignment: .trailing)
             }
-            .padding(.vertical, 3)
-            Divider().opacity(0.22)
+            .padding(.vertical, 4)
+            if index < processes.count - 1 {
+                Divider().opacity(0.25)
+            }
         }
     }
 }
@@ -1492,51 +1571,52 @@ struct FreeMemorySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                IconTile(symbol: "wind", tint: Palette.accent, size: 38)
+                IconTile(symbol: "xmark.app", tint: Palette.accent, size: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Quit Selected Apps")).font(.system(size: 20, weight: .bold, design: .rounded))
                     Text(L("Ask selected apps to quit, then measure the memory macOS reports."))
-                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
             Text(L("macOS manages memory itself, and a system-wide purge needs administrator rights that Fettle does not request. Quitting apps you are not using is the safe way to release their memory. Unsaved work may be lost, so save first."))
-                .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Text(L("%d apps · %@ selected", activeSelected.count, Fmt.bytes(Int64(selectedBytes)))).font(.system(size: 10, weight: .medium))
+                Text(L("%d apps · %@ selected", activeSelected.count, Fmt.bytes(Int64(selectedBytes)))).font(.system(size: 10.5, weight: .medium))
                 Spacer()
                 Button(!candidates.isEmpty && activeSelected.count == candidates.count ? L("Deselect All") : L("Select All")) {
                     selected = (!candidates.isEmpty && activeSelected.count == candidates.count) ? [] : Set(candidates.map(\.pid))
                 }
-                .buttonStyle(.borderless)
-                .font(.system(size: 9.5))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
             if candidates.isEmpty {
-                Text(L("No running apps can be quit by Fettle right now.")).font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 20)
+                Text(L("No running apps can be quit by Fettle right now.")).font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.vertical, 20)
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(candidates) { process in
-                            Toggle(isOn: Binding(
-                                get: { selected.contains(process.pid) },
-                                set: { value in
-                                    if value { selected.insert(process.pid) } else { selected.remove(process.pid) }
-                                }
-                            )) {
-                                HStack(spacing: 8) {
-                                    AppIconBadge(bundleID: process.bundleID, fallback: "app.fill", size: 17)
-                                    VStack(alignment: .leading, spacing: 0) {
-                                        Text(process.displayName).font(.system(size: 11, weight: .medium))
-                                        Text(process.bundleID ?? "pid \(process.pid)").font(.system(size: 8.5)).foregroundStyle(.tertiary).lineLimit(1)
+                        ForEach(Array(candidates.enumerated()), id: \.element.id) { index, process in
+                            let isSelected = selected.contains(process.pid)
+                            Button {
+                                if isSelected { selected.remove(process.pid) } else { selected.insert(process.pid) }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    CheckCircle(selected: isSelected)
+                                    AppIconBadge(bundleID: process.bundleID, fallback: "app.fill", size: 22)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(process.displayName).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary)
+                                        Text(process.bundleID ?? "pid \(process.pid)").font(.system(size: 9.5)).foregroundStyle(.tertiary).lineLimit(1)
                                     }
                                     Spacer()
-                                    Text(process.memoryText).font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
+                                    Text(process.memoryText).font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.secondary)
                                 }
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
                             }
-                            .toggleStyle(.checkbox)
-                            .controlSize(.small)
-                            .padding(.vertical, 5)
-                            Divider().opacity(0.22)
+                            .buttonStyle(.plain)
+                            if index < candidates.count - 1 {
+                                Divider().opacity(0.28)
+                            }
                         }
                     }
                 }
@@ -1548,7 +1628,7 @@ struct FreeMemorySheet: View {
                 Button {
                     model.performFreeMemory(pids: activeSelected)
                 } label: {
-                    Label(L("Quit Selected Apps"), systemImage: "wind")
+                    Label(L("Quit Selected Apps"), systemImage: "xmark.app")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.accent)

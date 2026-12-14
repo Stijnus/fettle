@@ -35,7 +35,7 @@ struct UninstallerView: View {
                 .controlSize(.large)
                 .disabled(model.isScanning)
 
-                Menu {
+                HeaderMoreMenu {
                     Button(L("Add app folder…")) { chooseFolder() }
                     ForEach(model.appFolders, id: \.self) { folder in
                         Button(L("Remove from scan") + ": " + PathDisplay.short(folder)) { model.removeAppFolder(folder) }
@@ -43,20 +43,17 @@ struct UninstallerView: View {
                     Divider()
                     Button(L("Scan for leftovers…")) { showLeftovers = true }
                     Button(L("Rescan after uninstaller")) { model.startScan() }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 30)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .contentColumn()
+            .padding(.top, 20)
             .padding(.bottom, 12)
 
             if model.isScanning {
                 ScanProgressBar(progress: model.progress, phase: model.phase) { model.cancel() }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
             }
 
@@ -70,7 +67,8 @@ struct UninstallerView: View {
                 )
             } else {
                 stats
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
                 if !model.selectedRunningApps.isEmpty {
                     let targets = model.selectedRunningApps
@@ -84,12 +82,14 @@ struct UninstallerView: View {
                         actionTitle: targets.count == 1 ? L("Quit App") : L("Quit %d Apps", targets.count),
                         action: { model.quitRunningApps() }
                     )
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 8)
                 }
                 if !model.notes.isEmpty {
                     bannerForNotes
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, Layout.horizontalPadding)
+                        .contentColumn()
                         .padding(.bottom, 6)
                 }
                 if model.isScanning && model.apps.isEmpty {
@@ -101,9 +101,11 @@ struct UninstallerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     appList
+                        .contentColumn()
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !model.apps.isEmpty {
@@ -153,7 +155,9 @@ struct UninstallerView: View {
     }
 
     private var stats: some View {
-        SummaryCard(
+        let selectableIDs = Set(visibleApps.filter { model.isSelectable($0) }.map(\.id))
+        let allSelected = !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedAppIDs)
+        return SummaryCard(
             label: L("Apps"),
             value: "\(model.apps.count)",
             caption: "\(model.availableApps.count) " + L("can be removed"),
@@ -162,9 +166,8 @@ struct UninstallerView: View {
                 SummaryFact(icon: "folder", label: L("Scanned folders"), value: "\(2 + model.appFolders.count)", tint: Palette.violet, help: (["/Applications", "~/Applications"] + model.appFolders).joined(separator: ", "))
             ]
         ) {
-            SelectionSummary(count: model.selectedApps.count, bytes: model.selectedBytes) {
-                let selectableIDs = Set(visibleApps.filter { model.isSelectable($0) }.map(\.id))
-                if !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedAppIDs) {
+            SelectionSummary(count: model.selectedApps.count, bytes: model.selectedBytes, allSelected: allSelected) {
+                if allSelected {
                     model.selectedAppIDs.subtract(selectableIDs)
                 } else {
                     model.selectAllApps(visibleApps)
@@ -231,6 +234,7 @@ struct AppRow: View {
     var onVendor: () -> Void
     var onInfo: () -> Void
     @State private var hovering = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 11) {
@@ -249,34 +253,37 @@ struct AppRow: View {
                 }
                 Text("\(record.bundleID) · \(L("Version")) \(record.version)")
                     .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
-                Text(record.source).font(.system(size: 9.5)).foregroundStyle(.tertiary).lineLimit(1)
+                Text(record.source).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
             }
             Spacer()
             if !record.associations.isEmpty {
                 Text(Fmt.associatedFiles(record.associations.count))
-                    .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(Palette.accent)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Palette.link(scheme))
             }
             Text(Fmt.bytes(record.size))
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(minWidth: 60, alignment: .trailing)
+                .frame(minWidth: 64, alignment: .trailing)
             HStack(spacing: 4) {
                 if record.isRunning {
-                    Button(L("Quit"), action: onQuit).buttonStyle(.borderless).controlSize(.mini)
+                    Button(L("Quit"), action: onQuit).buttonStyle(.bordered).controlSize(.mini)
                 }
                 if record.vendorUninstaller != nil {
-                    Button(L("Open"), action: onVendor).buttonStyle(.borderless).controlSize(.mini)
+                    Button(L("Open"), action: onVendor).buttonStyle(.bordered).controlSize(.mini)
                 }
                 if record.fingerprint != nil {
-                    Button(action: onInfo) { Image(systemName: "info.circle") }
-                        .buttonStyle(.plain).help(L("Show Details"))
+                    ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
+                        .opacity(hovering ? 1 : 0.55)
                 }
             }
-            .font(.system(size: 10.5))
-            .opacity(hovering ? 1 : 0.5)
         }
+        .padding(.horizontal, 6)
         .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(hovering ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
+        )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
@@ -393,7 +400,7 @@ struct UninstallerReviewSheet: View {
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(associations) { item in
+                    ForEach(Array(associations.enumerated()), id: \.element.id) { index, item in
                         HStack(spacing: 9) {
                             Button { model.toggleReviewAssociation(item) } label: {
                                 CheckCircle(selected: model.reviewAssociationIDs.contains(item.id))
@@ -405,26 +412,24 @@ struct UninstallerReviewSheet: View {
                                     Text(item.name).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                                     if item.isAppData { Pill(text: L("App data"), tint: Palette.coral) }
                                 }
-                                Text(item.displayPath).font(.system(size: 9.5, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                Text(item.displayPath).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             }
                             Spacer()
-                            Text(Fmt.bytes(item.size)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary)
-                            Button { detailItem = item } label: { Image(systemName: "info.circle") }
-                                .buttonStyle(.plain).foregroundStyle(.secondary)
-                            Button {
+                            Text(Fmt.bytes(item.size)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.secondary)
+                            ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 11.5) {
+                                detailItem = item
+                            }
+                            ActionIconButton(symbol: "eye.slash", help: L("Add to Ignore List"), size: 11.5) {
                                 app.ignore(item)
                                 model.reviewAssociations.removeAll { $0.id == item.id }
                                 model.reviewAssociationIDs.remove(item.id)
-                            } label: {
-                                Image(systemName: "eye.slash")
                             }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .help(L("Add to Ignore List"))
                         }
                         .padding(.vertical, 5)
                         .padding(.leading, 30)
-                        Divider().opacity(0.3)
+                        if index < associations.count - 1 {
+                            Divider().opacity(0.3)
+                        }
                     }
                 }
                 if associations.contains(where: { $0.isAppData }) {

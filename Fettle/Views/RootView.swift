@@ -10,6 +10,11 @@ struct RootView: View {
         HStack(spacing: 0) {
             SidebarView()
                 .frame(width: 242)
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.14))
+                        .frame(width: 1)
+                }
             VStack(spacing: 0) {
                 if moduleSupportsSearch {
                     DetailSearchBar(prompt: searchPrompt)
@@ -61,20 +66,6 @@ struct RootView: View {
         if app.selectedModule == .overview { return L("Search all results") }
         return L("Search results, paths and categories")
     }
-
-    private var isCurrentScanning: Bool {
-        switch app.selectedModule {
-        case .disk: return app.disk.isScanning
-        case .optimize: return app.optimize.isScanning
-        case .maintenance: return app.maintenance.isScanning
-        case .uninstaller: return app.uninstaller.isScanning
-        case .updater: return app.updater.isScanning
-        case .privacy: return app.privacy.isScanning
-        case .extensions: return app.extensions.isScanning
-        case .loginItems: return app.loginItems.isScanning
-        default: return false
-        }
-    }
 }
 
 struct DetailSearchBar: View {
@@ -84,34 +75,52 @@ struct DetailSearchBar: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(focused ? Palette.link(scheme) : .secondary)
             TextField(prompt, text: $app.searchText)
                 .textFieldStyle(.plain)
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
                 .focused($focused)
             if !app.searchText.isEmpty {
                 Button {
                     app.searchText = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
                 .help(L("Clear"))
+            } else {
+                Text(L("⌘F"))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .fill(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05))
+                    )
             }
-            Text(L("⌘F"))
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.cardStrong(scheme)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.stroke(scheme), lineWidth: 1))
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 11)
+        .frame(height: 34)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Palette.cardStrong(scheme))
+                .shadow(color: Color.black.opacity(scheme == .dark ? 0.14 : 0.03), radius: 6, y: 2)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(
+                    focused ? Palette.accent.opacity(0.65) : Palette.stroke(scheme),
+                    lineWidth: focused ? 1.4 : 1
+                )
+        )
+        .padding(.horizontal, Layout.horizontalPadding)
+        .contentColumn()
         .padding(.top, 12)
         .padding(.bottom, 2)
         .onChange(of: app.searchFocusRequest) { _, _ in focused = true }
@@ -130,13 +139,20 @@ struct SidebarView: View {
                     ForEach(SidebarSection.allCases) { section in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(section.title)
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .tracking(1.1)
+                                .font(.system(size: 10, weight: .semibold))
+                                .tracking(1.0)
                                 .textCase(.uppercase)
-                                .foregroundStyle(Color.white.opacity(0.38))
-                                .padding(.horizontal, 14)
+                                .foregroundStyle(Color.white.opacity(0.42))
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 1)
                             ForEach(ModuleID.allCases.filter { $0.section == section }) { module in
-                                SidebarRow(module: module, badge: badge(for: module), isSelected: app.selectedModule == module) {
+                                SidebarRow(
+                                    module: module,
+                                    badge: badge(for: module),
+                                    isAttentionBadge: isAttentionModule(module),
+                                    isScanning: isScanning(module),
+                                    isSelected: app.selectedModule == module
+                                ) {
                                     withAnimation(.easeOut(duration: 0.16)) { app.select(module) }
                                 }
                             }
@@ -159,19 +175,19 @@ struct SidebarView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            BrandMark(size: 32)
-            VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 11) {
+            BrandMark(size: 34)
+            VStack(alignment: .leading, spacing: 1) {
                 Text("Fettle")
                     .font(.system(size: 17, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                 Text(L("Local Mac care"))
-                    .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.45))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.54))
             }
             Spacer()
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .padding(.top, 16)
         .padding(.bottom, 12)
     }
@@ -181,38 +197,50 @@ struct SidebarView: View {
             Divider().overlay(Color.white.opacity(0.10))
             HStack(spacing: 7) {
                 Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 10))
+                    .font(.system(size: 10.5))
                     .foregroundStyle(Palette.accentBright)
                 Text(L("Local only"))
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.55))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.62))
                 Spacer()
                 Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")")
-                    .font(.system(size: 9))
-                    .foregroundStyle(Color.white.opacity(0.32))
+                    .font(.system(size: 10, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Color.white.opacity(0.40))
             }
-            .padding(.horizontal, 18)
-            HStack(spacing: 4) {
-                Button {
+            .padding(.horizontal, 16)
+            HStack(spacing: 6) {
+                SidebarFooterButton(title: L("Help"), symbol: "questionmark.circle") {
                     app.showHelp = true
-                } label: {
-                    Label(L("Help"), systemImage: "questionmark.circle")
-                        .font(.system(size: 10.5, weight: .medium))
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.white.opacity(0.62))
                 Spacer()
-                SettingsLink {
-                    Label(L("Settings"), systemImage: "gearshape")
-                        .font(.system(size: 10.5, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.white.opacity(0.62))
+                SidebarFooterSettingsButton(title: L("Settings"), symbol: "gearshape")
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
         }
         .padding(.top, 4)
+    }
+
+    private func isAttentionModule(_ module: ModuleID) -> Bool {
+        switch module {
+        case .health, .optimize, .security: return true
+        default: return false
+        }
+    }
+
+    private func isScanning(_ module: ModuleID) -> Bool {
+        switch module {
+        case .overview: return app.isGlobalScanning
+        case .disk: return app.disk.isScanning
+        case .optimize: return app.optimize.isScanning
+        case .maintenance: return app.maintenance.isScanning
+        case .uninstaller: return app.uninstaller.isScanning
+        case .updater: return app.updater.isScanning
+        case .privacy: return app.privacy.isScanning
+        case .extensions: return app.extensions.isScanning
+        case .loginItems: return app.loginItems.isScanning
+        default: return false
+        }
     }
 
     private func badge(for module: ModuleID) -> String? {
@@ -253,6 +281,8 @@ struct SidebarView: View {
 struct SidebarRow: View {
     var module: ModuleID
     var badge: String?
+    var isAttentionBadge: Bool = false
+    var isScanning: Bool = false
     var isSelected: Bool
     var action: () -> Void
     @State private var hovering = false
@@ -261,28 +291,47 @@ struct SidebarRow: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: module.symbol)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .frame(width: 18)
-                    .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.58))
+                    .foregroundStyle(isSelected ? Palette.accentBright : (hovering ? Color.white.opacity(0.84) : Color.white.opacity(0.60)))
                 Text(module.title)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.78))
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? Color.white : (hovering ? Color.white.opacity(0.94) : Color.white.opacity(0.80)))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if let badge {
+                if isScanning {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .colorScheme(.dark)
+                        .scaleEffect(0.75)
+                } else if let badge {
                     Text(badge)
-                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.white.opacity(0.45))
-                        .padding(.horizontal, 6)
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(
+                            isAttentionBadge
+                                ? Palette.amber
+                                : (isSelected ? Color.white.opacity(0.95) : Color.white.opacity(0.58))
+                        )
+                        .padding(.horizontal, 6.5)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.white.opacity(isSelected ? 0.18 : 0.08)))
+                        .background(
+                            Capsule().fill(
+                                isAttentionBadge
+                                    ? Palette.amber.opacity(0.20)
+                                    : Color.white.opacity(isSelected ? 0.18 : 0.09)
+                            )
+                        )
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? Color.white.opacity(0.14) : (hovering ? Color.white.opacity(0.06) : Color.clear))
+                    .fill(isSelected ? Color.white.opacity(0.14) : (hovering ? Color.white.opacity(0.065) : Color.clear))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(isSelected ? Color.white.opacity(0.12) : Color.clear, lineWidth: 0.75)
+                    )
                     .overlay(alignment: .leading) {
                         if isSelected {
                             RoundedRectangle(cornerRadius: 1.5)
@@ -293,6 +342,51 @@ struct SidebarRow: View {
                     }
             )
             .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct SidebarFooterButton: View {
+    var title: String
+    var symbol: String
+    var action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(hovering ? Color.white : Color.white.opacity(0.68))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hovering ? Color.white.opacity(0.08) : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct SidebarFooterSettingsButton: View {
+    var title: String
+    var symbol: String
+    @State private var hovering = false
+
+    var body: some View {
+        SettingsLink {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(hovering ? Color.white : Color.white.opacity(0.68))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hovering ? Color.white.opacity(0.08) : Color.clear)
+                )
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

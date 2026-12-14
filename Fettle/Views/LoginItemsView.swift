@@ -48,13 +48,15 @@ struct LoginItemsView: View {
                 .controlSize(.large)
                 .help(L("Open Login Items & Extensions"))
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .contentColumn()
+            .padding(.top, 20)
             .padding(.bottom, 12)
 
             if model.isScanning {
                 ScanProgressBar(progress: model.progress, phase: model.phase) { model.cancel() }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
             }
 
@@ -138,11 +140,13 @@ struct LoginItemsView: View {
                             .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.03)))
                         }
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
                     .padding(.bottom, 24)
+                    .contentColumn()
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .sheet(item: $model.confirmation) { request in
             ConfirmationSheet(request: request) { model.performConfirmed(request) } onCancel: { model.confirmation = nil }
@@ -167,11 +171,16 @@ struct LoginRow: View {
     var action: () -> Void
     var openSettings: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    private var tint: Color {
+        record.manageability == .manageable ? Palette.accent : Palette.violet
+    }
 
     var body: some View {
         HStack(spacing: 11) {
-            IconTile(symbol: record.manageability == .manageable ? "bolt.badge.clock.fill" : "gearshape.2.fill", tint: record.manageability == .manageable ? Palette.accent : Palette.violet, size: 34)
-            VStack(alignment: .leading, spacing: 2) {
+            IconTile(symbol: record.manageability == .manageable ? "bolt.badge.clock.fill" : "gearshape.2.fill", tint: tint, size: 34)
+            VStack(alignment: .leading, spacing: 2.5) {
                 HStack(spacing: 6) {
                     Text(record.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                     if record.manageability == .manageable {
@@ -186,9 +195,9 @@ struct LoginRow: View {
                 Text("\(record.publisher) · \(record.status)")
                     .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                 Text(record.manageability == .manageable ? L("Source: personal LaunchAgent") : L("Source: macOS background item"))
-                    .font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                    .font(.system(size: 10)).foregroundStyle(.tertiary)
                 if let detail = record.detail, !detail.isEmpty {
-                    Text(detail).font(.system(size: 9.5)).foregroundStyle(.tertiary).lineLimit(1)
+                    Text(detail).font(.system(size: 10, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                 }
             }
             Spacer()
@@ -202,11 +211,12 @@ struct LoginRow: View {
                     .controlSize(.small)
             }
         }
-        .padding(11)
+        .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Palette.card(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.stroke(scheme), lineWidth: 1))
+                .fill(hovering ? Palette.cardHover(scheme) : Palette.card(scheme))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(hovering ? tint.opacity(0.35) : Palette.stroke(scheme), lineWidth: 1))
         )
+        .onHover { hovering = $0 }
     }
 }

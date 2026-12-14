@@ -49,18 +49,22 @@ struct ExtensionsView: View {
                 .controlSize(.large)
                 .help(L("Open Login Items & Extensions"))
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .contentColumn()
+            .padding(.top, 20)
             .padding(.bottom, 12)
 
             if model.isScanning {
                 ScanProgressBar(progress: model.progress, phase: model.phase) { model.cancel() }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
             }
 
             if model.records.isEmpty && !model.isScanning {
                 EmptyStateView(icon: "puzzlepiece.extension", title: L("No extensions were reported."), message: L("Extension information is limited to what the system exposes."), actionTitle: L("Scan extensions"), action: { model.startScan() })
+            } else if model.records.isEmpty && model.isScanning {
+                Spacer(minLength: 0)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -106,12 +110,14 @@ struct ExtensionsView: View {
                             .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.03)))
                         }
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
                     .padding(.bottom, 24)
+                    .contentColumn()
                 }
                 .background(Palette.background(scheme))
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .overlay(alignment: .bottom) {
             if let toast = model.toast { ToastView(text: toast).padding(.bottom, 24) }
@@ -176,11 +182,11 @@ struct ExtensionRow: View {
                     .controlSize(.small)
             }
         }
-        .padding(11)
+        .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Palette.card(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(hovering ? Palette.accent.opacity(0.25) : Palette.stroke(scheme), lineWidth: 1))
+                .fill(hovering ? Palette.cardHover(scheme) : Palette.card(scheme))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(hovering ? tint.opacity(0.35) : Palette.stroke(scheme), lineWidth: 1))
         )
         .onHover { hovering = $0 }
     }

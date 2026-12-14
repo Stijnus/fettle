@@ -62,8 +62,10 @@ struct SecurityView: View {
                         .frame(height: 320)
                 }
             }
-            .padding(26)
-            .frame(maxWidth: 1_080, alignment: .leading)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .padding(.top, 20)
+            .padding(.bottom, 26)
+            .contentColumn()
         }
         .background(Palette.background(scheme))
         .task {
@@ -127,10 +129,19 @@ struct SecurityView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let route = check.route {
-                    Button(route.title) { model.open(route) }
-                        .buttonStyle(.link)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .padding(.top, 1)
+                    Button {
+                        model.open(route)
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Text(route.title)
+                            Image(systemName: "arrow.up.forward")
+                                .font(.system(size: 8.5, weight: .bold))
+                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Palette.link(scheme))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
                 }
             }
         }
@@ -189,11 +200,12 @@ struct SecurityView: View {
             if listeners.isEmpty {
                 emptyRow(app.searchText.isEmpty ? L("No app is listening for connections.") : L("No results match the search."))
             }
-            ForEach(listeners.prefix(300)) { socket in
+            let shownListeners = Array(listeners.prefix(300))
+            ForEach(Array(shownListeners.enumerated()), id: \.element.id) { index, socket in
                 HStack(alignment: .center) {
                     HStack(spacing: 6) {
                         Text(socket.processName).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
-                        Text(verbatim: String(socket.pid)).font(.system(size: 9.5).monospacedDigit()).foregroundStyle(.tertiary)
+                        Text(verbatim: String(socket.pid)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.tertiary)
                         if model.newListenerKeys.contains(socket.listenerKey) {
                             Pill(text: L("New"), icon: "sparkle", tint: Palette.amber)
                         }
@@ -210,9 +222,11 @@ struct SecurityView: View {
                     }
                     .frame(width: 130)
                 }
-                .padding(.vertical, 5)
+                .padding(.vertical, 6)
                 .contextMenu { copyMenu(socket) }
-                Divider().opacity(0.3)
+                if index < shownListeners.count - 1 {
+                    Divider().opacity(0.3)
+                }
             }
             if listeners.count > 300 {
                 emptyRow(L("Showing the first 300. Search to narrow the list."))
@@ -226,19 +240,22 @@ struct SecurityView: View {
             if connections.isEmpty {
                 emptyRow(app.searchText.isEmpty ? L("No active connections.") : L("No results match the search."))
             }
-            ForEach(connections.prefix(300)) { socket in
+            let shownConnections = Array(connections.prefix(300))
+            ForEach(Array(shownConnections.enumerated()), id: \.element.id) { index, socket in
                 HStack {
                     HStack(spacing: 6) {
                         Text(socket.processName).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
-                        Text(verbatim: String(socket.pid)).font(.system(size: 9.5).monospacedDigit()).foregroundStyle(.tertiary)
+                        Text(verbatim: String(socket.pid)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.tertiary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(socket.remoteAddress).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle).frame(width: 260, alignment: .leading)
                     Text(socket.remotePort).font(.system(size: 11, design: .monospaced)).frame(width: 70, alignment: .leading)
                 }
-                .padding(.vertical, 5)
+                .padding(.vertical, 6)
                 .contextMenu { copyMenu(socket) }
-                Divider().opacity(0.3)
+                if index < shownConnections.count - 1 {
+                    Divider().opacity(0.3)
+                }
             }
             if connections.count > 300 {
                 emptyRow(L("Showing the first 300. Search to narrow the list."))
@@ -281,17 +298,19 @@ struct SecurityView: View {
             if showFirewallApps {
                 VStack(spacing: 0) {
                     if apps.isEmpty { emptyRow(L("The firewall has no app rules.")) }
-                    ForEach(apps) { rule in
+                    ForEach(Array(apps.enumerated()), id: \.element.id) { index, rule in
                         HStack {
-                            VStack(alignment: .leading, spacing: 1) {
+                            VStack(alignment: .leading, spacing: 1.5) {
                                 Text(rule.name).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
-                                Text(rule.path).font(.system(size: 9.5, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                                Text(rule.path).font(.system(size: 10, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                             }
                             Spacer()
                             Pill(text: rule.allowsIncoming ? L("Allow incoming") : L("Block incoming"), tint: rule.allowsIncoming ? Palette.green : Palette.coral)
                         }
-                        .padding(.vertical, 5)
-                        Divider().opacity(0.3)
+                        .padding(.vertical, 6)
+                        if index < apps.count - 1 {
+                            Divider().opacity(0.3)
+                        }
                     }
                     HStack {
                         Spacer()

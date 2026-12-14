@@ -34,17 +34,17 @@ struct PowerView: View {
                 if let snapshot = model.snapshot {
                     HStack(spacing: 10) {
                         IconTile(symbol: "waveform.path.ecg", tint: Palette.accent, size: 30)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(L("Live battery readings are in Mac Health")).font(.system(size: 11, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("Live battery readings are in Mac Health")).font(.system(size: 11.5, weight: .semibold))
                             Text(L("Charge, battery condition, cycles and live trends are read there without changing anything."))
-                                .font(.system(size: 9.5)).foregroundStyle(.secondary)
+                                .font(.system(size: 10.5)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(L("Open Mac Health")) { app.select(.health); app.health.page = .battery }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
-                    .card(padding: 12, radius: 12)
+                    .card(padding: 13, radius: 13)
                     SummaryCard(
                         label: L("Battery"),
                         value: snapshot.batteryPercent ?? "—",
@@ -64,15 +64,17 @@ struct PowerView: View {
                             .buttonStyle(.bordered)
                         Spacer()
                         Text(L("These files support safe sleep. They are outside cleanup and cannot be removed here."))
-                            .font(.system(size: 9.5)).foregroundStyle(.tertiary).frame(maxWidth: 340, alignment: .trailing)
+                            .font(.system(size: 10)).foregroundStyle(.tertiary).frame(maxWidth: 360, alignment: .trailing)
                     }
                 } else if !model.isReading {
                     EmptyStateView(icon: "bolt.batteryblock", title: L("Power settings could not be read."), message: L("Read-only, no changes"), actionTitle: L("Refresh power settings"), action: { Task { await model.refresh() } })
                         .frame(height: 320)
                 }
             }
-            .padding(26)
-            .frame(maxWidth: 1_080, alignment: .leading)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .padding(.top, 22)
+            .padding(.bottom, 26)
+            .contentColumn()
         }
         .background(Palette.background(scheme))
         .task {
@@ -121,21 +123,23 @@ struct PowerView: View {
                 Text(L("Battery mode")).frame(width: 150, alignment: .leading)
                 Text(L("Power adapter")).frame(width: 150, alignment: .leading)
             }
-            .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-            .padding(.vertical, 5)
+            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            .padding(.vertical, 6)
             Divider()
-            ForEach(settings) { setting in
+            ForEach(Array(settings.enumerated()), id: \.element.id) { index, setting in
                 HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(setting.label).font(.system(size: 11.5, weight: .medium))
-                        Text(setting.explanation).font(.system(size: 9.5)).foregroundStyle(.tertiary).lineLimit(2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(setting.label).font(.system(size: 12, weight: .medium))
+                        Text(setting.explanation).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(setting.batteryValue ?? "—").font(.system(size: 11, weight: .medium).monospacedDigit()).frame(width: 150, alignment: .leading)
-                    Text(setting.acValue ?? "—").font(.system(size: 11, weight: .medium).monospacedDigit()).frame(width: 150, alignment: .leading)
+                    Text(setting.batteryValue ?? "—").font(.system(size: 11.5, weight: .medium).monospacedDigit()).frame(width: 150, alignment: .leading)
+                    Text(setting.acValue ?? "—").font(.system(size: 11.5, weight: .medium).monospacedDigit()).frame(width: 150, alignment: .leading)
                 }
-                .padding(.vertical, 6)
-                Divider().opacity(0.3)
+                .padding(.vertical, 7)
+                if index < settings.count - 1 {
+                    Divider().opacity(0.3)
+                }
             }
         }
     }

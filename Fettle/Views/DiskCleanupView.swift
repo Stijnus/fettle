@@ -31,19 +31,23 @@ struct DiskCleanupView: View {
             if !model.isScanning, let entry = model.report?.firstUnreadable {
                 BannerView(icon: "lock", title: L("Partial scan"), message: entry.path + " · " + entry.reason,
                            tint: Palette.amber, actionTitle: L("Open Privacy Settings"), action: { SystemActions.openPrivacySettings() })
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.bottom, 10)
             }
             if model.isScanning {
                 ScanProgressBar(progress: model.progress, phase: model.phase) { model.cancel() }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
             }
             modeBanner
-                .padding(.horizontal, 24)
-                .padding(.bottom, 10)
+                .padding(.horizontal, Layout.horizontalPadding)
+                .contentColumn()
+                .padding(.bottom, model.mode == .cleanup ? 0 : 10)
             if model.mode == .largeFiles {
                 HStack(spacing: 10) {
-                    Text(L("Minimum size")).font(.system(size: 11, weight: .medium))
+                    Text(L("Minimum size")).font(.system(size: 11.5, weight: .medium))
                     Picker("", selection: Binding(
                         get: { Int(model.minimumSizeMB) },
                         set: { model.minimumSizeMB = Int64($0); app.settings.largeFileThresholdMB = $0 }
@@ -62,16 +66,19 @@ struct DiskCleanupView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     Spacer()
-                    Text(L("Nothing is selected by default.")).font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                    Text(L("Nothing is selected by default.")).font(.system(size: 10.5)).foregroundStyle(.tertiary)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, Layout.horizontalPadding)
+                .contentColumn()
                 .padding(.bottom, 8)
             }
             if let report = model.report {
                 stats(report)
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
                 resultsList
+                    .contentColumn()
             } else if !model.isScanning {
                 EmptyStateView(
                     icon: "internaldrive",
@@ -82,7 +89,7 @@ struct DiskCleanupView: View {
                 )
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.report != nil {
@@ -142,7 +149,7 @@ struct DiskCleanupView: View {
             .controlSize(.large)
             .disabled(model.isScanning)
 
-            Menu {
+            HeaderMoreMenu {
                 Button(L("Scan for junk")) { model.switchToCleanup() }
                 Divider()
                 Button(L("Large files…")) { chooseLargeFileFolder() }
@@ -158,16 +165,11 @@ struct DiskCleanupView: View {
                     Divider()
                     Button(L("Close")) { model.switchToCleanup() }
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 30)
-            .help(L("More options"))
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 22)
+        .padding(.horizontal, Layout.horizontalPadding)
+        .contentColumn()
+        .padding(.top, 20)
         .padding(.bottom, 14)
     }
 
@@ -196,6 +198,8 @@ struct DiskCleanupView: View {
 
     private func stats(_ report: ScanReport) -> some View {
         let found = visibleItems.filter { $0.category != .trash && !$0.isInformational }.count
+        let selectableIDs = Set(visibleItems.filter { model.isSelectable($0) }.map(\.id))
+        let allSelected = !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedIDs)
         return SummaryCard(
             label: L("Estimated removable"),
             value: Fmt.bytes(model.estimatedBytes),
@@ -205,9 +209,12 @@ struct DiskCleanupView: View {
                 SummaryFact(icon: "minus.circle", label: L("Skipped"), value: "\(model.skipped.count)", tint: Palette.amber, help: L("Skipped with a reason"), action: { showSkipped = true })
             ]
         ) {
-            SelectionSummary(count: model.selectedIDs.count, bytes: model.selectedItems().reduce(0) { $0 + $1.size }) {
-                let selectableCount = visibleItems.filter { model.isSelectable($0) }.count
-                if model.selectedIDs.count == selectableCount {
+            SelectionSummary(
+                count: model.selectedIDs.count,
+                bytes: model.selectedItems().reduce(0) { $0 + $1.size },
+                allSelected: allSelected
+            ) {
+                if allSelected {
                     model.deselectAll()
                 } else {
                     model.selectAll(query: app.searchText)
@@ -293,8 +300,14 @@ struct DiskCleanupView: View {
                 DeleteTrashBar(count: model.trashItems.filter { !$0.isExternal }.count, bytes: model.trashBytes) {
                     model.requestEmptyTrash()
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+                .padding(.horizontal, Layout.horizontalPadding)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+                .contentColumn()
+                .background(Palette.barSurface(scheme))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Palette.stroke(scheme)).frame(height: 1)
+                }
             }
             SelectionBar(
                 count: model.selectedIDs.count,
@@ -309,7 +322,7 @@ struct DiskCleanupView: View {
                 model.deselectAll()
             }
         }
-        .background(.regularMaterial)
+        .background(Palette.barSurface(scheme))
     }
 
     private func chooseLargeFileFolder() {
@@ -352,9 +365,9 @@ struct SkippedSheet: View {
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(skipped) { entry in
+                        ForEach(Array(skipped.enumerated()), id: \.element.id) { index, entry in
                             HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: "minus.circle").font(.system(size: 9)).foregroundStyle(.tertiary).padding(.top, 4)
+                                Image(systemName: "minus.circle").font(.system(size: 10)).foregroundStyle(.tertiary).padding(.top, 3)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.path).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                     Text(entry.reason).font(.system(size: 10)).foregroundStyle(.secondary)
@@ -362,7 +375,9 @@ struct SkippedSheet: View {
                                 Spacer()
                             }
                             .padding(.vertical, 5)
-                            Divider().opacity(0.4)
+                            if index < skipped.count - 1 {
+                                Divider().opacity(0.35)
+                            }
                         }
                     }
                 }

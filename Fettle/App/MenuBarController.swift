@@ -83,7 +83,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
-        popover.contentSize = NSSize(width: 368, height: 530)
+        popover.contentSize = NSSize(width: 368, height: 544)
         self.popover = popover
     }
 
@@ -157,6 +157,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 popover.contentViewController = makePopoverContentController()
             }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            NSApp.activate(ignoringOtherApps: true)
+            popover.contentViewController?.view.window?.makeKey()
         }
     }
 

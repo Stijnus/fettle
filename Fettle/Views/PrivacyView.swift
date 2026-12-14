@@ -42,7 +42,7 @@ struct PrivacyView: View {
                 .tint(Palette.accent)
                 .controlSize(.large)
                 .disabled(model.isScanning)
-                Menu {
+                HeaderMoreMenu(helpText: L("More")) {
                     Section(L("Passwords & credentials")) {
                         ForEach(Array(Set(model.profiles.map { $0.browser })).sorted { $0.displayName < $1.displayName }) { browser in
                             Button(browser.displayName) {
@@ -54,39 +54,42 @@ struct PrivacyView: View {
                     Button(L("Open Privacy Settings")) {
                         refreshOnReturn = true; SystemActions.openPrivacySettings()
                     }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(L("More"))
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .contentColumn()
+            .padding(.top, 20)
             .padding(.bottom, 12)
 
             if !model.isScanning, let entry = model.report?.firstUnreadable {
                 BannerView(icon: "lock", title: L("Partial scan"), message: entry.path + " · " + entry.reason,
                            tint: Palette.amber, actionTitle: L("Open Privacy Settings"), action: { refreshOnReturn = true; SystemActions.openPrivacySettings() })
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.bottom, 10)
             }
             if model.isScanning {
                 ScanProgressBar(progress: model.progress, phase: model.phase) { model.cancel() }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
             }
 
             if model.report != nil {
                 stats
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 8)
-                profileStrip
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.bottom, 10)
+                if !model.profiles.isEmpty {
+                    profileStrip
+                        .padding(.horizontal, Layout.horizontalPadding)
+                        .contentColumn()
+                        .padding(.bottom, 8)
+                }
                 recentStrip
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
+                    .padding(.bottom, 8)
                 HStack(spacing: 8) {
                     Menu {
                         Button(L("All categories")) { model.categoryFilter = nil }
@@ -110,14 +113,16 @@ struct PrivacyView: View {
                             model.selectAll(query: app.searchText)
                         }
                     } label: {
-                        Label(allVisibleSelected ? L("Deselect All") : L("Select All"), systemImage: "checkmark.circle")
+                        Label(allVisibleSelected ? L("Deselect All") : L("Select All"), systemImage: allVisibleSelected ? "xmark.circle" : "checkmark.circle")
                     }
                     .buttonStyle(.bordered).controlSize(.small)
                     .disabled(selectableVisibleIDs.isEmpty)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, Layout.horizontalPadding)
+                .contentColumn()
                 .padding(.bottom, 6)
                 resultsList
+                    .contentColumn()
             } else if !model.isScanning {
                 EmptyStateView(
                     icon: "hand.raised",
@@ -126,8 +131,11 @@ struct PrivacyView: View {
                     actionTitle: L("Scan browser data"),
                     action: { model.startScan() }
                 )
+            } else {
+                Spacer(minLength: 0)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.report != nil {
@@ -174,7 +182,7 @@ struct PrivacyView: View {
             caption: model.profiles.first?.profileName ?? L("No supported browser profile was found."),
             facts: [
                 SummaryFact(icon: "shippingbox", label: L("Cache"), value: Fmt.bytes(cache), tint: Palette.blue, help: L("Clearing cache does not sign you out.")),
-                SummaryFact(icon: "circle.grid.cross", label: L("Cookies & site data"), value: Fmt.bytes(cookies), tint: Palette.amber, help: L("Cookies will sign you out")),
+                SummaryFact(icon: "cylinder.split.1x2.fill", label: L("Cookies & site data"), value: Fmt.bytes(cookies), tint: Palette.amber, help: L("Cookies will sign you out")),
                 SummaryFact(icon: "clock.arrow.circlepath", label: L("Browsing history"), value: Fmt.bytes(history), tint: Palette.violet, help: L("Local history only")),
                 SummaryFact(icon: "globe", label: L("Profiles"), value: "\(model.profiles.count)", tint: Palette.accent)
             ]
@@ -189,71 +197,75 @@ struct PrivacyView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(model.profiles) { profile in
-                    HStack(spacing: 7) {
-                        Image(systemName: profile.browser == .safari ? "safari" : (profile.browser == .firefox ? "flame" : "globe"))
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Palette.accent)
-                        VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) {
+                        IconTile(
+                            symbol: profile.browser == .safari ? "safari" : (profile.browser == .firefox ? "flame" : "globe"),
+                            tint: profile.isRunning ? Palette.amber : Palette.accent,
+                            size: 24
+                        )
+                        VStack(alignment: .leading, spacing: 1) {
                             Text(profile.profileName == profile.browser.displayName ? profile.browser.displayName : "\(profile.browser.displayName) — \(profile.profileName)")
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1)
                             Text(profile.isRunning ? L("Running") : L("Available"))
-                                .font(.system(size: 9))
+                                .font(.system(size: 10))
                                 .foregroundStyle(profile.isRunning ? Palette.amber : .secondary)
                         }
                         if profile.isRunning {
-                            Button(L("Quit %@", profile.browser.displayName)) {
+                            Button(L("Quit")) {
                                 model.quitBrowser(profile.browser)
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.bordered)
                             .controlSize(.mini)
+                            .help(L("Quit %@", profile.browser.displayName))
                         }
-                        Button {
+                        ActionIconButton(symbol: "key", help: L("Open Password Settings"), size: 11) {
                             model.openPasswordSettings(profile.browser)
-                        } label: {
-                            Image(systemName: "key")
                         }
-                        .buttonStyle(.borderless)
-                        .help(L("Open Password Settings"))
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.04)))
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Palette.card(scheme))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Palette.stroke(scheme), lineWidth: 1)
+                            )
+                    )
                 }
-                Button {
-                    showSkipped = true
-                } label: {
-                    Label(L("Skipped") + " \(model.skipped.count)", systemImage: "minus.circle")
-                        .font(.system(size: 10.5))
-                }
-                .buttonStyle(.borderless)
             }
+            .padding(.vertical, 1)
         }
     }
 
     private var recentStrip: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "clock.fill").foregroundStyle(Palette.amber).font(.system(size: 15))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(L("Recent items")).font(.system(size: 11.5, weight: .semibold))
+        HStack(alignment: .center, spacing: 12) {
+            IconTile(symbol: "clock.fill", tint: Palette.amber, size: 30)
+            VStack(alignment: .leading, spacing: 2.5) {
+                Text(L("Recent items")).font(.system(size: 12, weight: .semibold))
                 Text(L("Recent items are managed by macOS. Open Finder or the Apple menu to review and clear them."))
-                    .font(.system(size: 9.5)).foregroundStyle(.secondary)
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !model.recentItems.isEmpty {
                     Text(model.recentItems.map { "\($0.name) \($0.count)" }.joined(separator: " · "))
-                        .font(.system(size: 9.5)).foregroundStyle(.secondary)
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 4) {
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
                 Button(L("Open Finder")) { refreshOnReturn = true; SystemActions.openFinderHome() }
                 Button(L("Open Desktop & Dock Settings")) { refreshOnReturn = true; SystemActions.openSettings(.desktopDock) }
             }
-            .buttonStyle(.bordered).controlSize(.small)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
             .fixedSize()
         }
-        .padding(11)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.amber.opacity(0.055)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.amber.opacity(0.14), lineWidth: 1))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Palette.amber.opacity(scheme == .dark ? 0.10 : 0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.amber.opacity(scheme == .dark ? 0.24 : 0.16), lineWidth: 1))
     }
 
     private var resultsList: some View {

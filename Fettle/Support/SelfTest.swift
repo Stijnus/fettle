@@ -1374,6 +1374,115 @@ enum SelfTest {
 
             return "deduplication, ignore list, Trash separation and safe selection guards verified"
         }
+
+        runner.test("self-updater verifies checksums, bundle identity, in-place guards and atomic swap") {
+            let fm = FileManager.default
+            let sandbox = paths.home.appendingPathComponent("self-update-test-\(UUID().uuidString)", isDirectory: true)
+            try fm.createDirectory(at: sandbox, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: sandbox) }
+
+            // 1. Guard checks
+            try expect(!SelfUpdater.canInstallInPlace(bundleURL: sandbox.appendingPathComponent("NotAnApp")).allowed, "non-app bundle should be refused")
+            try expect(!SelfUpdater.canInstallInPlace(bundleURL: URL(fileURLWithPath: "/private/var/folders/xx/AppTranslocation/1234/d/Fettle.app")).allowed, "translocated app should be refused")
+
+            let validHex = String(repeating: "a", count: 64)
+            try expect(SelfUpdater.canDownloadInApp(UpdateFeed(version: "1.5.1", build: "9", url: "https://example.com/Fettle-1.5.1.zip", sha256: validHex, signature: "sig", notes: "- Added feature")), "valid HTTPS zip with sha256 should be downloadable")
+            try expect(!SelfUpdater.canDownloadInApp(UpdateFeed(version: "1.5.1", build: "9", url: "http://example.com/Fettle-1.5.1.zip", sha256: validHex, signature: "sig", notes: nil)), "HTTP download must be refused for in-app install")
+            try expect(!SelfUpdater.canDownloadInApp(UpdateFeed(version: "1.5.1", build: "9", url: "https://example.com/Fettle-1.5.1.dmg", sha256: validHex, signature: "sig", notes: nil)), "non-ZIP archive must be refused for in-app install")
+            try expect(!SelfUpdater.canDownloadInApp(UpdateFeed(version: "1.5.1", build: "9", url: "https://example.com/Fettle-1.5.1.zip", sha256: "short", signature: "sig", notes: nil)), "invalid sha256 must be refused")
+
+            // Helper to build a minimal disposable Fettle.app bundle.
+            func makeBundle(at appURL: URL, bundleID: String, version: String) throws {
+                let macOS = appURL.appendingPathComponent("Contents/MacOS", isDirectory: true)
+                try fm.createDirectory(at: macOS, withIntermediateDirectories: true)
+                let exe = macOS.appendingPathComponent("Fettle")
+                try Data("#!/bin/sh\nexit 0\n".utf8).write(to: exe)
+                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+                let info: [String: Any] = [
+                    "CFBundleIdentifier": bundleID,
+                    "CFBundleExecutable": "Fettle",
+                    "CFBundleName": "Fettle",
+                    "CFBundleShortVersionString": version,
+                    "CFBundleVersion": "9",
+                    "CFBundlePackageType": "APPL"
+                ]
+                let plistData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                try plistData.write(to: appURL.appendingPathComponent("Contents/Info.plist"))
+            }
+
+            // 2. Build a zipped 1.5.1 candidate and a 1.5.0 target bundle.
+            let srcDir = sandbox.appendingPathComponent("src", isDirectory: true)
+            let newApp = srcDir.appendingPathComponent("Fettle.app", isDirectory: true)
+            try makeBundle(at: newApp, bundleID: "com.fettle.app", version: "1.5.1")
+            let zipURL = sandbox.appendingPathComponent("Fettle-1.5.1.zip")
+            let zipped = Shell.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", newApp.path, zipURL.path], timeout: 20)
+            try expect(zipped.succeeded, "could not create fixture update zip: \(zipped.combined)")
+            let goodHash = try SelfUpdater.sha256Hex(of: zipURL)
+
+            // 3. Tampered checksum must fail.
+            let badHash = String(repeating: "0", count: 64)
+            let badFeed = UpdateFeed(version: "1.5.1", build: "9", url: zipURL.absoluteString, sha256: badHash, signature: "sig", notes: "- Test")
+            var gotMismatch = false
+            do {
+                _ = try awaitSelfUpdaterStage(feed: badFeed, bundleID: "com.fettle.app")
+            } catch let error as SelfUpdateError {
+                gotMismatch = (error == .checksumMismatch)
+            }
+            try expect(gotMismatch, "tampered checksum was not rejected")
+
+            // 4. Wrong bundle ID must fail.
+            let goodFeed = UpdateFeed(version: "1.5.1", build: "9", url: zipURL.absoluteString, sha256: goodHash, signature: "sig", notes: "- Test")
+            var gotWrongID = false
+            do {
+                _ = try awaitSelfUpdaterStage(feed: goodFeed, bundleID: "com.other.app")
+            } catch let error as SelfUpdateError {
+                if case .bundleInvalid = error { gotWrongID = true }
+            }
+            try expect(gotWrongID, "mismatched bundle ID was not rejected")
+
+            // 5. Valid archive stages cleanly and swaps atomically into the target bundle.
+            let staged = try awaitSelfUpdaterStage(feed: goodFeed, bundleID: "com.fettle.app")
+            defer { SelfUpdater.cleanupStage(staged) }
+            try expect(staged.verifiedSHA256 == goodHash, "staged hash mismatch")
+
+            let installedDir = sandbox.appendingPathComponent("Applications", isDirectory: true)
+            let installedApp = installedDir.appendingPathComponent("Fettle.app", isDirectory: true)
+            try makeBundle(at: installedApp, bundleID: "com.fettle.app", version: "1.5.0")
+            try expect(SelfUpdater.canInstallInPlace(bundleURL: installedApp).allowed, "writable disposable app should allow in-place install")
+
+            let helper = try SelfUpdater.launchInstaller(staged: staged, targetAppURL: installedApp, currentPID: 0, relaunch: false)
+            helper.waitUntilExit()
+            try expect(helper.terminationStatus == 0, "self-update helper failed with status \(helper.terminationStatus)")
+
+            let updatedPlistData = try Data(contentsOf: installedApp.appendingPathComponent("Contents/Info.plist"))
+            let updatedPlist = try PropertyListSerialization.propertyList(from: updatedPlistData, options: [], format: nil) as? [String: Any]
+            try expect((updatedPlist?["CFBundleShortVersionString"] as? String) == "1.5.1", "swapped app did not contain 1.5.1 Info.plist")
+            try expect(!fm.fileExists(atPath: staged.stageRoot.path), "staging directory was not cleaned up after swap")
+
+            return "checksum, bundle ID, guard checks and atomic swap verified"
+        }
+    }
+
+    private static func awaitSelfUpdaterStage(feed: UpdateFeed, bundleID: String) throws -> StagedUpdate {
+        let semaphore = DispatchSemaphore(value: 0)
+        var outcome: Result<StagedUpdate, Error>?
+        Task.detached {
+            do {
+                let staged = try await SelfUpdater.stageUpdate(
+                    feed: feed,
+                    expectedBundleID: bundleID,
+                    allowLocalFile: true,
+                    verifyCodeSign: false,
+                    progress: { _, _ in }
+                )
+                outcome = .success(staged)
+            } catch {
+                outcome = .failure(error)
+            }
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return try outcome!.get()
     }
 }
 

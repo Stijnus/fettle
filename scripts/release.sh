@@ -113,8 +113,15 @@ echo
 if [[ -n "${FETTLE_FEED_KEY_FILE:-}" ]]; then
   ZIP_HASH=$(awk -v zip="$APP_NAME-$VERSION.zip" '$2 == zip {print $1}' "$DIST/SHA256SUMS.txt")
   [[ ${#ZIP_HASH} == 64 ]]
-  swift scripts/update-feed.swift "$FETTLE_FEED_KEY_FILE" "$VERSION" "$BUILD" \
-    "https://github.com/Stijnus/fettle/releases/download/v$VERSION/$APP_NAME-$VERSION.zip" "$ZIP_HASH" > "$DIST/feed.json"
+  FEED_ARGS=(
+    "$FETTLE_FEED_KEY_FILE" "$VERSION" "$BUILD"
+    "https://github.com/Stijnus/fettle/releases/download/v$VERSION/$APP_NAME-$VERSION.zip"
+    "$ZIP_HASH"
+  )
+  if [[ -n "${FETTLE_RELEASE_NOTES:-}" ]]; then
+    FEED_ARGS+=("$FETTLE_RELEASE_NOTES")
+  fi
+  swift scripts/update-feed.swift "${FEED_ARGS[@]}" > "$DIST/feed.json"
 fi
 echo "Done: $APP_NAME $VERSION ($SIGNED)"
 ls -lh "$DIST"

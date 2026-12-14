@@ -63,7 +63,7 @@ struct UpdaterView: View {
                 .controlSize(.large)
                 .disabled(model.isScanning)
 
-                Menu {
+                HeaderMoreMenu {
                     Button(L("Open App Store updates")) { SystemActions.open("macappstore://showUpdatesPage") }
                     Button(L("Open Software Update")) {
                         SystemActions.open("x-apple.systempreferences:com.apple.Software-Update-Settings.extension")
@@ -73,20 +73,17 @@ struct UpdaterView: View {
                     Button(L("App update settings")) {
                         app.menuBar.openSettings()
                     }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 30)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .contentColumn()
+            .padding(.top, 20)
             .padding(.bottom, 12)
 
             if model.isScanning {
                 ScanProgressBar(progress: model.progress, phase: model.phase) { model.cancel() }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
             }
 
@@ -101,7 +98,8 @@ struct UpdaterView: View {
                 Spacer(minLength: 0)
             } else {
                 stats
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 10)
 
                 if let note = model.notes.first {
@@ -110,7 +108,8 @@ struct UpdaterView: View {
                         title: L("Read-only update check"),
                         message: note
                     )
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Layout.horizontalPadding)
+                    .contentColumn()
                     .padding(.bottom, 8)
                 }
 
@@ -126,6 +125,7 @@ struct UpdaterView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !model.availableRecords.isEmpty {
@@ -187,9 +187,24 @@ struct UpdaterView: View {
                 }
 
                 if !visibleAvailable.isEmpty {
-                    sectionHeader(L("Available updates"), count: visibleAvailable.count, icon: "arrow.down.circle.fill", tint: Palette.accent)
+                    let availableIDs = Set(visibleAvailable.map(\.id))
+                    let allSelected = availableIDs.isSubset(of: model.selectedIDs)
+                    HStack {
+                        sectionHeader(L("Available updates"), count: visibleAvailable.count, icon: "arrow.down.circle.fill", tint: Palette.accent)
+                        Button {
+                            if allSelected {
+                                model.selectedIDs.subtract(availableIDs)
+                            } else {
+                                model.selectAll(query: app.searchText)
+                            }
+                        } label: {
+                            Label(allSelected ? L("Deselect All") : L("Select All"), systemImage: allSelected ? "xmark.circle" : "checkmark.circle")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
                     VStack(spacing: 0) {
-                        ForEach(visibleAvailable) { record in
+                        ForEach(Array(visibleAvailable.enumerated()), id: \.element.id) { index, record in
                             UpdaterRow(
                                 record: record,
                                 selected: model.selectedIDs.contains(record.id),
@@ -200,28 +215,31 @@ struct UpdaterView: View {
                                 onIgnore: { model.ignore(record) },
                                 onCopy: { model.copyDownload(record) }
                             )
-                            Divider().opacity(0.35)
+                            if index < visibleAvailable.count - 1 {
+                                Divider().opacity(0.32)
+                            }
                         }
                     }
                     .card(padding: 10, radius: 14)
                 } else if query.isEmpty && model.lastScan != nil && !model.isScanning {
                     HStack(spacing: 10) {
-                        Image(systemName: "checkmark.seal.fill").foregroundStyle(Palette.green)
+                        IconTile(symbol: "checkmark.seal.fill", tint: Palette.green, size: 30)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("No app updates are available.")).font(.system(size: 12.5, weight: .semibold))
                             Text(upToDateSummary)
-                                .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         Spacer()
                     }
                     .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Palette.green.opacity(0.07)))
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.green.opacity(scheme == .dark ? 0.11 : 0.07)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.green.opacity(0.20), lineWidth: 1))
                 }
 
                 if !visibleAppStore.isEmpty {
                     DisclosureGroup(isExpanded: $showAppStore) {
                         VStack(spacing: 0) {
-                            ForEach(visibleAppStore) { record in
+                            ForEach(Array(visibleAppStore.enumerated()), id: \.element.id) { index, record in
                                 UpdaterRow(
                                     record: record,
                                     selected: false,
@@ -232,7 +250,9 @@ struct UpdaterView: View {
                                     onIgnore: { model.ignore(record) },
                                     onCopy: { model.copyDownload(record) }
                                 )
-                                Divider().opacity(0.35)
+                                if index < visibleAppStore.count - 1 {
+                                    Divider().opacity(0.32)
+                                }
                             }
                         }
                         .card(padding: 10, radius: 14)
@@ -245,7 +265,7 @@ struct UpdaterView: View {
                 if !visibleApple.isEmpty {
                     DisclosureGroup {
                         VStack(spacing: 0) {
-                            ForEach(visibleApple) { record in
+                            ForEach(Array(visibleApple.enumerated()), id: \.element.id) { index, record in
                                 UpdaterRow(
                                     record: record,
                                     selected: false,
@@ -256,7 +276,9 @@ struct UpdaterView: View {
                                     onIgnore: { model.ignore(record) },
                                     onCopy: { model.copyDownload(record) }
                                 )
-                                Divider().opacity(0.35)
+                                if index < visibleApple.count - 1 {
+                                    Divider().opacity(0.32)
+                                }
                             }
                         }
                         .card(padding: 10, radius: 14)
@@ -269,17 +291,19 @@ struct UpdaterView: View {
                 if !model.skipped.isEmpty {
                     DisclosureGroup {
                         VStack(spacing: 0) {
-                            ForEach(model.skipped) { item in
+                            ForEach(Array(model.skipped.enumerated()), id: \.element.id) { index, item in
                                 HStack(spacing: 8) {
                                     IconTile(symbol: "arrow.turn.down.right", tint: Palette.amber, size: 22)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(item.path).font(.system(size: 9.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                                        Text(item.reason).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                                        Text(item.path).font(.system(size: 10, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                        Text(item.reason).font(.system(size: 10)).foregroundStyle(.secondary)
                                     }
                                     Spacer()
                                 }
                                 .padding(.vertical, 4)
-                                Divider().opacity(0.35)
+                                if index < model.skipped.count - 1 {
+                                    Divider().opacity(0.32)
+                                }
                             }
                         }
                         .card(padding: 10, radius: 14)
@@ -292,7 +316,7 @@ struct UpdaterView: View {
                 if !visibleOther.isEmpty {
                     DisclosureGroup(isExpanded: $showOther) {
                         VStack(spacing: 0) {
-                            ForEach(visibleOther) { record in
+                            ForEach(Array(visibleOther.enumerated()), id: \.element.id) { index, record in
                                 UpdaterRow(
                                     record: record,
                                     selected: false,
@@ -303,7 +327,9 @@ struct UpdaterView: View {
                                     onIgnore: { model.ignore(record) },
                                     onCopy: { model.copyDownload(record) }
                                 )
-                                Divider().opacity(0.35)
+                                if index < visibleOther.count - 1 {
+                                    Divider().opacity(0.32)
+                                }
                             }
                         }
                         .card(padding: 10, radius: 14)
@@ -319,14 +345,15 @@ struct UpdaterView: View {
                 }
 
                 HStack(spacing: 6) {
-                    Image(systemName: "info.circle").font(.system(size: 9))
+                    Image(systemName: "info.circle").font(.system(size: 10))
                     Text(L("Fettle does not install or run an update. Your browser, the App Store or Software Update finishes the job."))
-                        .font(.system(size: 9.5))
+                        .font(.system(size: 10.5))
                 }
                 .foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Layout.horizontalPadding)
             .padding(.bottom, 16)
+            .contentColumn()
         }
     }
 
@@ -414,13 +441,15 @@ struct UpdaterRow: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
             }
-            Button(action: onInfo) { Image(systemName: "info.circle") }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help(L("Show Details"))
-                .opacity(hovering ? 1 : 0.45)
+            ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
+                .opacity(hovering ? 1 : 0.55)
         }
+        .padding(.horizontal, 6)
         .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(hovering ? Color.primary.opacity(0.035) : Color.clear)
+        )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu {

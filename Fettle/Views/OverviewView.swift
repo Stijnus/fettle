@@ -35,8 +35,10 @@ struct OverviewView: View {
                     }
                 }
             }
-            .padding(26)
-            .frame(maxWidth: 1_080, alignment: .leading)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .padding(.top, 20)
+            .padding(.bottom, 26)
+            .contentColumn()
         }
         .background(Palette.background(scheme))
         .alert(L("Clear history?"), isPresented: $showClearHistory) {
@@ -125,14 +127,34 @@ struct OverviewView: View {
             }
             Spacer(minLength: 12)
             VStack(alignment: .leading, spacing: 0) {
-                heroFact(icon: "externaldrive", label: L("Actual free space"), value: app.diskUsage.map { Fmt.bytes($0.available) } ?? "—", tint: Palette.violet)
-                Divider().opacity(0.4)
-                heroFact(icon: "trash.circle", label: L("Trash"), value: app.trashBytesLive.map(Fmt.bytes) ?? "—", tint: Palette.amber)
-                Divider().opacity(0.4)
-                heroFact(icon: "clock", label: L("Last scan"), value: app.lastScanDate.map { Fmt.relativeDate($0) } ?? L("Never scanned"), tint: Palette.blue)
-                    .help(app.lastScanDate.map { Fmt.dateTime($0) } ?? "")
+                SummaryFactRow(fact: SummaryFact(
+                    icon: "externaldrive",
+                    label: L("Actual free space"),
+                    value: app.diskUsage.map { Fmt.bytes($0.available) } ?? "—",
+                    tint: Palette.violet,
+                    action: {
+                        app.select(.health)
+                        app.health.page = .disk
+                    }
+                ))
+                Divider().opacity(0.35).padding(.horizontal, 6)
+                SummaryFactRow(fact: SummaryFact(
+                    icon: "trash.circle",
+                    label: L("Trash"),
+                    value: app.trashBytesLive.map(Fmt.bytes) ?? "—",
+                    tint: Palette.amber,
+                    action: { app.select(.disk) }
+                ))
+                Divider().opacity(0.35).padding(.horizontal, 6)
+                SummaryFactRow(fact: SummaryFact(
+                    icon: "clock",
+                    label: L("Last scan"),
+                    value: app.lastScanDate.map { Fmt.relativeDate($0) } ?? L("Never scanned"),
+                    tint: Palette.blue,
+                    help: app.lastScanDate.map { Fmt.dateTime($0) } ?? ""
+                ))
             }
-            .frame(width: 270)
+            .frame(minWidth: 230, idealWidth: 265, maxWidth: 280)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 22, radius: 20)
@@ -143,54 +165,41 @@ struct OverviewView: View {
         app.disk.report != nil || app.maintenance.report != nil || app.privacy.report != nil
     }
 
-    private func heroFact(icon: String, label: String, value: String, tint: Color) -> some View {
-        HStack(spacing: 10) {
-            IconTile(symbol: icon, tint: tint, size: 28)
-            Text(label)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 6)
-            Text(value)
-                .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                .lineLimit(1)
-                .fixedSize()
-                .layoutPriority(1)
-        }
-        .padding(.vertical, 9)
-    }
-
     private var healthStrip: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(healthColor)
-                    .frame(width: 7, height: 7)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(L("Mac Health")).font(.system(size: 11, weight: .semibold))
-                    Text(health.statusHeadline).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 12) {
+            HStack(spacing: 9) {
+                ZStack {
+                    Circle()
+                        .fill(healthColor.opacity(0.22))
+                        .frame(width: 16, height: 16)
+                    Circle()
+                        .fill(healthColor)
+                        .frame(width: 7, height: 7)
+                }
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(L("Mac Health")).font(.system(size: 12, weight: .semibold))
+                    Text(health.statusHeadline).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let snapshot = health.snapshot {
-                healthMini(L("CPU"), snapshot.cpu.warmedUp ? HealthFormat.percent(snapshot.cpu.usageFraction) : "—", Palette.blue)
-                healthMini(L("Memory"), HealthFormat.percent(snapshot.memory.usedFraction), Palette.violet)
-                healthMini(L("Disk free"), snapshot.rootVolume.map { Fmt.bytes($0.availableBytes) } ?? "—", Palette.accent)
-                healthMini(L("Network"), HealthFormat.rate(snapshot.network.receiveRate), Palette.green)
+                HStack(spacing: 0) {
+                    healthMini(L("CPU"), snapshot.cpu.warmedUp ? HealthFormat.percent(snapshot.cpu.usageFraction) : "—", Palette.blue)
+                    Divider().frame(height: 24).opacity(0.45)
+                    healthMini(L("Memory"), HealthFormat.percent(snapshot.memory.usedFraction), Palette.violet)
+                    Divider().frame(height: 24).opacity(0.45)
+                    healthMini(L("Disk free"), snapshot.rootVolume.map { Fmt.bytes($0.availableBytes) } ?? "—", Palette.accent)
+                    Divider().frame(height: 24).opacity(0.45)
+                    healthMini(L("Network"), HealthFormat.rate(snapshot.network.receiveRate), Palette.green)
+                }
             } else {
-                Text(L("Reading this Mac…")).font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                Text(L("Reading this Mac…")).font(.system(size: 10.5)).foregroundStyle(.tertiary)
             }
             Button(L("Open")) { app.select(.health) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Palette.card(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.stroke(scheme), lineWidth: 1))
-        )
+        .card(padding: 13, radius: 14)
     }
 
     private var healthColor: Color {
@@ -204,14 +213,15 @@ struct OverviewView: View {
     }
 
     private func healthMini(_ label: String, _ value: String, _ tint: Color) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(tint).frame(width: 5, height: 5)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(label).font(.system(size: 8)).foregroundStyle(.tertiary)
-                Text(value).font(.system(size: 10, weight: .semibold).monospacedDigit())
+        HStack(spacing: 6) {
+            Circle().fill(tint).frame(width: 6, height: 6)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
+                Text(value).font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit()).lineLimit(1)
             }
         }
-        .frame(width: 88, alignment: .leading)
+        .padding(.horizontal, 12)
+        .frame(minWidth: 94, alignment: .leading)
     }
 
     private var resultsByModule: some View {
@@ -219,12 +229,17 @@ struct OverviewView: View {
             HStack {
                 SectionTitle(title: L("Results by module"), subtitle: L("Open a module from the sidebar to see details."))
                 Spacer()
-                Button(L("Scan Again")) { app.startGlobalScan() }
-                    .buttonStyle(.borderless)
-                    .disabled(app.isGlobalScanning)
+                Button {
+                    app.startGlobalScan()
+                } label: {
+                    Label(L("Scan Again"), systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(app.isGlobalScanning)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-                ForEach([ModuleID.health, .optimize, .security, .disk, .maintenance, .uninstaller, .updater, .privacy, .extensions, .loginItems, .power], id: \.self) { module in
+                ForEach([ModuleID.health, .optimize, .security, .disk, .maintenance, .uninstaller, .updater, .privacy, .extensions, .loginItems, .power, .permanentDelete], id: \.self) { module in
                     ModuleStatusCard(module: module, summary: app.summary(for: module)) {
                         app.select(module)
                     }
@@ -259,23 +274,26 @@ struct OverviewView: View {
                     .padding(.vertical, 18)
                     .frame(maxWidth: .infinity, alignment: .center)
                 } else {
+                    let recent = Array(app.history.events.prefix(8))
                     VStack(spacing: 0) {
-                        ForEach(app.history.events.prefix(8)) { event in
+                        ForEach(Array(recent.enumerated()), id: \.element.id) { index, event in
                             HStack(spacing: 10) {
-                                IconTile(symbol: event.module.symbol, tint: Palette.accent, size: 28)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(event.displayAction).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                                IconTile(symbol: event.module.symbol, tint: event.module.tint, size: 28)
+                                VStack(alignment: .leading, spacing: 1.5) {
+                                    Text(event.displayAction).font(.system(size: 12, weight: .medium)).lineLimit(1)
                                     Text("\(event.module.title) · \(Fmt.dateTime(event.date))")
-                                        .font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
+                                        .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer()
-                                VStack(alignment: .trailing, spacing: 1) {
-                                    Text(Fmt.bytes(event.bytes)).font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                    Text(event.displayOutcome).font(.system(size: 9)).foregroundStyle(.secondary)
+                                VStack(alignment: .trailing, spacing: 1.5) {
+                                    Text(Fmt.bytes(event.bytes)).font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    Text(event.displayOutcome).font(.system(size: 10)).foregroundStyle(.secondary)
                                 }
                             }
                             .padding(.vertical, 6)
-                            Divider().opacity(0.35)
+                            if index < recent.count - 1 {
+                                Divider().opacity(0.32)
+                            }
                         }
                     }
                 }
@@ -288,28 +306,32 @@ struct OverviewView: View {
                     .padding(.vertical, 18)
                     .frame(maxWidth: .infinity, alignment: .center)
                 } else {
+                    let samples = health.activity.latest(8)
                     VStack(spacing: 0) {
-                        ForEach(health.activity.latest(8)) { sample in
+                        ForEach(Array(samples.enumerated()), id: \.element.id) { index, sample in
                             HStack(spacing: 10) {
                                 IconTile(symbol: "waveform.path.ecg", tint: Palette.blue, size: 28)
-                                VStack(alignment: .leading, spacing: 1) {
+                                VStack(alignment: .leading, spacing: 1.5) {
                                     Text(L("CPU %@ · Memory %@", String(format: "%.0f%%", sample.cpuPercent), Fmt.bytes(Int64(sample.memoryUsedBytes))))
-                                        .font(.system(size: 11, weight: .medium)).lineLimit(1)
-                                    Text(Fmt.dateTime(sample.date)).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                                        .font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                                    Text(Fmt.dateTime(sample.date)).font(.system(size: 10)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                VStack(alignment: .trailing, spacing: 1) {
-                                    Text(Fmt.bytes(sample.diskFreeBytes)).font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                    Text(L("free")).font(.system(size: 9)).foregroundStyle(.secondary)
+                                VStack(alignment: .trailing, spacing: 1.5) {
+                                    Text(Fmt.bytes(sample.diskFreeBytes)).font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    Text(L("free")).font(.system(size: 10)).foregroundStyle(.secondary)
                                 }
                             }
                             .padding(.vertical, 6)
-                            Divider().opacity(0.35)
+                            if index < samples.count - 1 {
+                                Divider().opacity(0.32)
+                            }
                         }
                     }
-                    Button(L("Open Activity History")) { app.select(.health); health.page = .activity }
-                        .buttonStyle(.borderless)
-                        .font(.system(size: 9.5))
+                    SectionNavButton(title: L("Open Activity History")) {
+                        app.select(.health)
+                        health.page = .activity
+                    }
                 }
             }
         }
@@ -317,36 +339,89 @@ struct OverviewView: View {
     }
 
     private var quickActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             SectionTitle(title: L("Quick actions"), subtitle: nil)
-            quickAction(icon: "speedometer", title: L("Speed up & optimize"), detail: app.optimize.snapshot.map { $0.attentionCount == 0 ? L("All clear") : L("%d to review", $0.attentionCount) } ?? L("Check slowdowns and free resources"), module: .optimize)
-            quickAction(icon: "waveform.path.ecg", title: L("Open Mac Health"), detail: health.statusHeadline, module: .health)
-            quickAction(icon: "arrow.triangle.2.circlepath", title: L("Check app updates"), detail: app.updater.lastScan == nil ? L("Not checked yet") : L("%d available", app.updater.availableRecords.count), module: .updater)
-            quickAction(icon: "internaldrive", title: L("Open Disk Cleanup"), detail: L("Caches, logs and Trash"), module: .disk)
-            quickAction(icon: "trash", title: L("Review Trash"), detail: app.trashBytesLive.map(Fmt.bytes) ?? "—", module: .disk)
-            quickAction(icon: "person.badge.key", title: L("Check login items"), detail: "\(app.loginItems.records.count)", module: .loginItems)
-            quickAction(icon: "xmark.bin", title: L("Permanent delete a file"), detail: L("A separate, deliberate erase."), module: .permanentDelete)
+                .padding(.bottom, 2)
+            VStack(spacing: 2) {
+                QuickActionRow(
+                    icon: "speedometer",
+                    tint: ModuleID.optimize.tint,
+                    title: L("Speed up & optimize"),
+                    detail: app.optimize.snapshot.map { $0.attentionCount == 0 ? L("All clear") : L("%d to review", $0.attentionCount) } ?? L("Check slowdowns and free resources")
+                ) { app.select(.optimize) }
+                QuickActionRow(
+                    icon: "waveform.path.ecg",
+                    tint: ModuleID.health.tint,
+                    title: L("Open Mac Health"),
+                    detail: health.statusHeadline
+                ) { app.select(.health) }
+                QuickActionRow(
+                    icon: "arrow.triangle.2.circlepath",
+                    tint: ModuleID.updater.tint,
+                    title: L("Check app updates"),
+                    detail: app.updater.lastScan == nil ? L("Not checked yet") : L("%d available", app.updater.availableRecords.count)
+                ) { app.select(.updater) }
+                QuickActionRow(
+                    icon: "internaldrive.fill",
+                    tint: ModuleID.disk.tint,
+                    title: L("Open Disk Cleanup"),
+                    detail: L("Caches, logs and Trash")
+                ) { app.select(.disk) }
+                QuickActionRow(
+                    icon: "trash.fill",
+                    tint: Palette.amber,
+                    title: L("Review Trash"),
+                    detail: app.trashBytesLive.map(Fmt.bytes) ?? L("Not scanned yet")
+                ) { app.select(.disk) }
+                QuickActionRow(
+                    icon: "person.badge.key.fill",
+                    tint: ModuleID.loginItems.tint,
+                    title: L("Check login items"),
+                    detail: app.loginItems.lastScan == nil ? L("Not scanned yet") : L("%d items", app.loginItems.records.count)
+                ) { app.select(.loginItems) }
+                QuickActionRow(
+                    icon: "xmark.bin.fill",
+                    tint: ModuleID.permanentDelete.tint,
+                    title: L("Permanent delete a file"),
+                    detail: L("A separate, deliberate erase.")
+                ) { app.select(.permanentDelete) }
+            }
         }
         .card(padding: 16, radius: 16)
     }
+}
 
-    private func quickAction(icon: String, title: String, detail: String, module: ModuleID) -> some View {
-        Button {
-            app.select(module)
-        } label: {
-            HStack(spacing: 9) {
-                IconTile(symbol: icon, tint: Palette.tint(for: module == .permanentDelete ? .appData : .cache), size: 26)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.primary)
-                    Text(detail).font(.system(size: 9.5)).foregroundStyle(.secondary)
+private struct QuickActionRow: View {
+    var icon: String
+    var tint: Color
+    var title: String
+    var detail: String
+    var action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                IconTile(symbol: icon, tint: tint, size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary).lineLimit(1)
+                    Text(detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(hovering ? tint : Color.secondary.opacity(0.45))
             }
-            .contentShape(Rectangle())
+            .padding(.horizontal, 7)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(hovering ? Color.primary.opacity(0.045) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
-        .padding(.vertical, 4)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -354,23 +429,37 @@ struct DiskGauge: View {
     var volume: VolumeInfo?
     @Environment(\.colorScheme) private var scheme
 
+    private var fraction: Double {
+        min(1, max(0, volume?.usedFraction ?? 0))
+    }
+
+    private var ringColors: [Color] {
+        if fraction >= 0.92 {
+            return [Palette.coral, Palette.amber, Palette.coral]
+        } else if fraction >= 0.80 {
+            return [Palette.amber, Palette.coral.opacity(0.85), Palette.amber]
+        }
+        return [Palette.accent, Palette.accentBright, Palette.blue, Palette.accent]
+    }
+
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Color.primary.opacity(0.07), lineWidth: 12)
+                .stroke(Color.primary.opacity(scheme == .dark ? 0.09 : 0.07), lineWidth: 12)
             Circle()
-                .trim(from: 0, to: volume?.usedFraction ?? 0)
+                .trim(from: 0, to: fraction)
                 .stroke(
-                    AngularGradient(colors: [Palette.accent, Palette.accentBright, Palette.blue, Palette.accent], center: .center),
+                    AngularGradient(colors: ringColors, center: .center),
                     style: StrokeStyle(lineWidth: 12, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-            VStack(spacing: 1) {
+                .animation(.easeOut(duration: 0.45), value: fraction)
+            VStack(spacing: 1.5) {
                 Text(volume.map { Fmt.percent($0.usedFraction) } ?? "—")
-                    .font(.system(size: 23, weight: .bold, design: .rounded))
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
                     .monospacedDigit()
                 Text(L("used space"))
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
             }
         }
@@ -391,13 +480,13 @@ struct ModuleStatusCard: View {
         Button(action: action) {
             HStack(spacing: 11) {
                 IconTile(symbol: module.symbol, tint: tint, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(module.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.primary)
+                VStack(alignment: .leading, spacing: 2.5) {
+                    Text(module.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.primary).lineLimit(1)
                     if let note = summary.note {
-                        Text(note).font(.system(size: 10)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(note).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            .lineLimit(1)
                     } else if module == .power {
-                        Text(L("Read-only, no changes")).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(L("Read-only, no changes")).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                     } else if summary.bytes > 0 {
                         Text(Fmt.bytes(summary.bytes)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
                     } else {
@@ -407,18 +496,24 @@ struct ModuleStatusCard: View {
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 2) {
                     if summary.itemCount > 0 {
-                        Text("\(summary.itemCount)").font(.system(size: 12, weight: .bold).monospacedDigit()).foregroundStyle(tint)
+                        Text("\(summary.itemCount)").font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(tint)
                     }
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(hovering ? tint : Color.secondary.opacity(0.45))
                 }
             }
             .padding(12)
             .background(
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(Palette.card(scheme))
-                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(hovering ? tint.opacity(0.35) : Palette.stroke(scheme), lineWidth: 1))
+                    .fill(hovering ? Palette.cardHover(scheme) : Palette.card(scheme))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .strokeBorder(hovering ? tint.opacity(0.42) : Palette.stroke(scheme), lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(hovering ? (scheme == .dark ? 0.24 : 0.065) : (scheme == .dark ? 0.14 : 0.03)), radius: hovering ? 10 : 6, y: hovering ? 4 : 2)
             )
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -487,32 +582,35 @@ struct GlobalSearchResults: View {
                 EmptyStateView(icon: "magnifyingglass", title: L("No results"), message: L("Try a different search."))
                     .frame(height: 320)
             } else {
+                let shownHits = Array(hits.prefix(80))
                 VStack(spacing: 0) {
-                    ForEach(hits.prefix(80)) { hit in
+                    ForEach(Array(shownHits.enumerated()), id: \.element.id) { index, hit in
                         Button {
                             app.select(hit.module)
                         } label: {
                             HStack(spacing: 10) {
-                                IconTile(symbol: hit.module.symbol, tint: Palette.accent, size: 28)
-                                VStack(alignment: .leading, spacing: 1) {
+                                IconTile(symbol: hit.module.symbol, tint: hit.module.tint, size: 28)
+                                VStack(alignment: .leading, spacing: 1.5) {
                                     Text(hit.name).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary).lineLimit(1)
-                                    Text(hit.detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                    Text(hit.detail).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                                 }
                                 Spacer()
-                                Text(hit.module.title).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Palette.accent)
+                                Pill(text: hit.module.title, tint: hit.module.tint)
                                 if let size = hit.size {
-                                    Text(Fmt.bytes(size)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.secondary)
+                                    Text(Fmt.bytes(size)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
                                 }
-                                Image(systemName: "arrow.up.forward").font(.system(size: 9)).foregroundStyle(.tertiary)
+                                Image(systemName: "arrow.up.forward").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.tertiary)
                             }
                             .padding(.vertical, 7)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        Divider().opacity(0.35)
+                        if index < shownHits.count - 1 {
+                            Divider().opacity(0.32)
+                        }
                     }
                     if hits.count > 80 {
-                        Text("+ \(hits.count - 80)").font(.system(size: 10)).foregroundStyle(.secondary).padding(.top, 6)
+                        Text("+ \(hits.count - 80)").font(.system(size: 10.5)).foregroundStyle(.secondary).padding(.top, 6)
                     }
                 }
                 .card(padding: 14, radius: 14)

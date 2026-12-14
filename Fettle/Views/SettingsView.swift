@@ -65,38 +65,26 @@ struct SettingsView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 10)
                 ForEach(SettingsTab.allCases) { item in
-                    Button {
+                    SettingsSidebarRow(item: item, isSelected: tab == item) {
                         tab = item
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: item.symbol).font(.system(size: 11.5, weight: .medium)).frame(width: 16)
-                            Text(item.title).font(.system(size: 11.5, weight: tab == item ? .semibold : .regular))
-                            Spacer()
-                        }
-                        .foregroundStyle(tab == item ? .primary : .secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(tab == item ? Color.primary.opacity(0.07) : Color.clear))
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 8)
                 }
                 Spacer()
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Image(systemName: "lock.shield.fill").font(.system(size: 9)).foregroundStyle(Palette.accent)
-                        Text(L("Scan data stays on this Mac")).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
+                        Image(systemName: "lock.shield.fill").font(.system(size: 10)).foregroundStyle(Palette.accent)
+                        Text(L("Scan data stays on this Mac")).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                     }
                     Button(L("Reset") + "…") { showReset = true }
                         .buttonStyle(.borderless)
-                        .font(.system(size: 9.5))
+                        .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                 }
                 .padding(12)
             }
-            .frame(width: 180)
-            .background(Color.primary.opacity(0.025))
+            .frame(width: 184)
+            .background(Color.primary.opacity(scheme == .dark ? 0.03 : 0.025))
             Divider()
             ScrollView {
                 Group {
@@ -158,80 +146,74 @@ struct SettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("Appearance")).font(.system(size: 12, weight: .semibold))
-                            Text(L("Light and dark appearance, or follow macOS.")).font(.system(size: 10)).foregroundStyle(.secondary)
+                            Text(L("Light and dark appearance, or follow macOS.")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Picker("", selection: $settings.appearance) {
                             ForEach(AppearanceMode.allCases) { mode in Text(mode.title).tag(mode) }
                         }
                         .labelsHidden()
-                        .fixedSize()
-                        .frame(width: 190, alignment: .trailing)
+                        .frame(width: 170)
                     }
-                    Divider()
+                    Divider().opacity(0.45)
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("Language")).font(.system(size: 12, weight: .semibold))
-                            Text(L("English and Dutch interface strings.")).font(.system(size: 10)).foregroundStyle(.secondary)
+                            Text(L("English and Dutch interface strings.")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Picker("", selection: $settings.language) {
                             ForEach(AppLanguage.allCases) { language in Text(language.title).tag(language) }
                         }
                         .labelsHidden()
-                        .fixedSize()
-                        .frame(width: 190, alignment: .trailing)
+                        .frame(width: 170)
                     }
-                    Divider()
+                    Divider().opacity(0.45)
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("Large files")).font(.system(size: 12, weight: .semibold))
-                            Text(L("Minimum size")).font(.system(size: 10)).foregroundStyle(.secondary)
+                            Text(L("Minimum size")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Picker("", selection: $settings.largeFileThresholdMB) {
                             ForEach([10, 50, 100, 500, 1_000], id: \.self) { value in Text("\(value) MB").tag(value) }
                         }
                         .labelsHidden()
-                        .fixedSize()
-                        .frame(width: 190, alignment: .trailing)
+                        .frame(width: 170)
                     }
                 }
             }
             settingsCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle(isOn: $settings.healthMonitoring) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Live Mac Health readings")).font(.system(size: 12, weight: .semibold))
-                            Text(L("Read CPU, memory, disk, battery and network activity in the background.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
+                    settingsToggle(
+                        title: L("Live Mac Health readings"),
+                        subtitle: L("Read CPU, memory, disk, battery and network activity in the background."),
+                        isOn: $settings.healthMonitoring
+                    )
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Reading interval")).font(.system(size: 11))
-                            Text(L("Shorter intervals are more detailed but use a little more energy.")).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                            Text(L("Reading interval")).font(.system(size: 11.5, weight: .medium))
+                            Text(L("Shorter intervals are more detailed but use a little more energy.")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Picker("", selection: $settings.sampleIntervalSeconds) {
                             ForEach([2, 3, 5, 10], id: \.self) { value in Text(L("%d seconds", value)).tag(value) }
                         }
                         .labelsHidden()
-                        .fixedSize()
-                        .frame(width: 190, alignment: .trailing)
+                        .frame(width: 170)
                     }
-                    Divider()
-                    Toggle(isOn: $settings.activityHistoryEnabled) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Keep activity history")).font(.system(size: 11.5))
-                            Text(L("One numeric reading per minute, kept for seven days on this Mac.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
+                    Divider().opacity(0.45)
+                    settingsToggle(
+                        title: L("Keep activity history"),
+                        subtitle: L("One numeric reading per minute, kept for seven days on this Mac."),
+                        isOn: $settings.activityHistoryEnabled
+                    )
                     HStack {
-                        Text(L("Activity history is separate from cleanup history.")).font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                        Text(L("Activity history is separate from cleanup history.")).font(.system(size: 10)).foregroundStyle(.tertiary)
                         Spacer()
                         Button(L("Clear Activity History…")) { showClearActivity = true }
-                            .buttonStyle(.borderless)
-                            .font(.system(size: 9.5))
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                             .disabled(activityHistory.samples.isEmpty)
                     }
                 }
@@ -241,12 +223,12 @@ struct SettingsView: View {
                     Text(L("Local only")).font(.system(size: 12, weight: .semibold))
                     Text(L("Fettle has no account and sends no scan data anywhere. Update checks contact only Fettle's own release feed and, when you run App Updater, each app's own update feed."))
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 12) {
+                    HStack(spacing: 14) {
                         Label(L("Read-only scans"), systemImage: "eye")
                         Label(L("No admin password"), systemImage: "lock")
                         Label(L("Trash first"), systemImage: "trash")
                     }
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
                 }
             }
@@ -258,56 +240,44 @@ struct SettingsView: View {
             settingsTitle(L("Menu Bar"), L("Live readings and quick actions without opening the window."))
             settingsCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle(isOn: Binding(
-                        get: { settings.menuBarEnabled },
-                        set: { enabled in
-                            settings.menuBarEnabled = enabled
-                            if !enabled && settings.backgroundMode {
-                                settings.backgroundMode = false
+                    settingsToggle(
+                        title: L("Show Fettle in the menu bar"),
+                        subtitle: L("Click the icon for live readings, Scan, Quit Selected Apps and Eject All."),
+                        isOn: Binding(
+                            get: { settings.menuBarEnabled },
+                            set: { enabled in
+                                settings.menuBarEnabled = enabled
+                                if !enabled && settings.backgroundMode {
+                                    settings.backgroundMode = false
+                                }
                             }
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Show Fettle in the menu bar")).font(.system(size: 12, weight: .semibold))
-                            Text(L("Click the icon for live readings, Scan, Quit Selected Apps and Eject All.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Show CPU percentage")).font(.system(size: 11))
-                            Text(L("Adds the current CPU reading next to the menu bar icon.")).font(.system(size: 9.5)).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Toggle("", isOn: $settings.menuBarShowsCPU).labelsHidden()
-                    }
-                    Divider()
-                    Toggle(isOn: Binding(get: { settings.backgroundMode }, set: { app.setBackgroundMode($0) })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Keep running when the window closes")).font(.system(size: 11.5))
-                            Text(L("Fettle stays in the menu bar instead of quitting. The Dock icon remains available.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .toggleStyle(.switch)
-                    .frame(maxWidth: .infinity)
-                    Toggle(isOn: Binding(get: { settings.openAtLogin }, set: { app.setOpenAtLogin($0) })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Open at login")).font(.system(size: 11.5))
-                            Text(app.loginItemStatus).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .toggleStyle(.switch)
-                    .frame(maxWidth: .infinity)
+                        )
+                    )
+                    settingsToggle(
+                        title: L("Show CPU percentage"),
+                        subtitle: L("Adds the current CPU reading next to the menu bar icon."),
+                        isOn: $settings.menuBarShowsCPU
+                    )
+                    Divider().opacity(0.45)
+                    settingsToggle(
+                        title: L("Keep running when the window closes"),
+                        subtitle: L("Fettle stays in the menu bar instead of quitting. The Dock icon remains available."),
+                        isOn: Binding(get: { settings.backgroundMode }, set: { app.setBackgroundMode($0) })
+                    )
+                    settingsToggle(
+                        title: L("Open at login"),
+                        subtitle: app.loginItemStatus,
+                        isOn: Binding(get: { settings.openAtLogin }, set: { app.setOpenAtLogin($0) })
+                    )
                     if let error = app.loginItemError {
-                        Text(error).font(.system(size: 9.5)).foregroundStyle(Palette.coral).fixedSize(horizontal: false, vertical: true)
+                        Text(error).font(.system(size: 10)).foregroundStyle(Palette.coral).fixedSize(horizontal: false, vertical: true)
                     }
                     HStack {
                         Button(L("Open Login Items Settings")) { app.openLoginItemsSettings() }
                             .buttonStyle(.bordered)
                         Spacer()
                         Text(L("Login items are managed by macOS. Fettle uses the supported login-item API."))
-                            .font(.system(size: 9)).foregroundStyle(.tertiary)
+                            .font(.system(size: 10)).foregroundStyle(.tertiary)
                     }
                 }
             }
@@ -347,20 +317,19 @@ struct SettingsView: View {
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.03)))
             } else {
                 VStack(spacing: 0) {
-                    ForEach(ignoreListStore.paths, id: \.self) { path in
+                    ForEach(Array(ignoreListStore.paths.enumerated()), id: \.element) { index, path in
                         HStack(spacing: 8) {
-                            Image(systemName: "folder").font(.system(size: 10)).foregroundStyle(Palette.accent)
+                            Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(Palette.accent)
                             Text(PathDisplay.short(path)).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            Button {
+                            ActionIconButton(symbol: "xmark.circle.fill", help: L("Remove"), size: 12) {
                                 ignoreListStore.remove(path)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                             }
-                            .buttonStyle(.plain)
                         }
-                        .padding(.vertical, 7)
-                        Divider().opacity(0.35)
+                        .padding(.vertical, 6)
+                        if index < ignoreListStore.paths.count - 1 {
+                            Divider().opacity(0.32)
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -385,15 +354,14 @@ struct SettingsView: View {
             settingsTitle(L("Notifications"), L("Reminders, health alerts and sound."))
             settingsCard {
                 VStack(alignment: .leading, spacing: 14) {
-                    Toggle(isOn: $settings.cleanupReminders) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Cleanup reminders")).font(.system(size: 12, weight: .semibold))
-                            Text(L("Remind me when it has been a while since the last scan.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
+                    settingsToggle(
+                        title: L("Cleanup reminders"),
+                        subtitle: L("Remind me when it has been a while since the last scan."),
+                        isOn: $settings.cleanupReminders
+                    )
                     .onChange(of: settings.cleanupReminders) { _, _ in reschedule() }
                     HStack {
-                        Text(L("Reminder interval")).font(.system(size: 11))
+                        Text(L("Reminder interval")).font(.system(size: 11.5))
                         Spacer()
                         Picker("", selection: $settings.reminderIntervalDays) {
                             ForEach(Rules.Reminder.optionDays, id: \.self) { days in
@@ -401,20 +369,18 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .fixedSize()
-                        .frame(width: 150, alignment: .trailing)
+                        .frame(width: 170)
                         .onChange(of: settings.reminderIntervalDays) { _, _ in reschedule() }
                     }
-                    Divider()
-                    Toggle(isOn: $settings.trashReminder) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Trash reminder")).font(.system(size: 12, weight: .semibold))
-                            Text(L("Tell me when the Trash is getting large.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
+                    Divider().opacity(0.45)
+                    settingsToggle(
+                        title: L("Trash reminder"),
+                        subtitle: L("Tell me when the Trash is getting large."),
+                        isOn: $settings.trashReminder
+                    )
                     .onChange(of: settings.trashReminder) { _, _ in reschedule() }
                     HStack {
-                        Text(L("Trash size threshold")).font(.system(size: 11))
+                        Text(L("Trash size threshold")).font(.system(size: 11.5))
                         Spacer()
                         Picker("", selection: $settings.trashThresholdMB) {
                             ForEach(Rules.trashAlertThresholdBytes, id: \.self) { bytes in
@@ -422,19 +388,17 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .fixedSize()
-                        .frame(width: 130, alignment: .trailing)
+                        .frame(width: 170)
                     }
-                    Divider()
-                    Toggle(isOn: $settings.diskSpaceAlert) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Low disk space alert")).font(.system(size: 12, weight: .semibold))
-                            Text(L("Tell me when free space is running low.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
+                    Divider().opacity(0.45)
+                    settingsToggle(
+                        title: L("Low disk space alert"),
+                        subtitle: L("Tell me when free space is running low."),
+                        isOn: $settings.diskSpaceAlert
+                    )
                     if settings.diskSpaceAlert {
                         HStack {
-                            Text(L("Alert when free space is below")).font(.system(size: 11))
+                            Text(L("Alert when free space is below")).font(.system(size: 11.5))
                             Spacer()
                             Picker("", selection: $settings.diskSpaceThresholdGB) {
                                 Text(L("Automatic (10% of disk size)")).tag(0)
@@ -443,51 +407,49 @@ struct SettingsView: View {
                                 }
                             }
                             .labelsHidden()
-                            .fixedSize()
-                            .frame(width: 190, alignment: .trailing)
+                            .frame(width: 190)
                         }
                     }
                 }
             }
             settingsCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(L("Mac health alerts")).font(.system(size: 12, weight: .semibold))
+                    Text(L("Mac health alerts")).font(.system(size: 12.5, weight: .semibold))
                     Text(L("In-app alerts are always visible in Mac Health. Notifications are only delivered after you allow them below."))
-                        .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Toggle(isOn: $settings.memoryPressureAlert) {
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    settingsToggle(
+                        title: L("Memory pressure"),
+                        subtitle: L("Warn when macOS reports elevated or critical memory pressure."),
+                        isOn: $settings.memoryPressureAlert
+                    )
+                    HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Memory pressure")).font(.system(size: 11.5))
-                            Text(L("Warn when macOS reports elevated or critical memory pressure.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
-                    HStack {
-                        Toggle(isOn: $settings.highCPUAlert) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(L("High CPU use")).font(.system(size: 11.5))
-                                Text(L("Warn after the processor stays busy for several readings.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                            }
+                            Text(L("High CPU use")).font(.system(size: 12, weight: .semibold))
+                            Text(L("Warn after the processor stays busy for several readings.")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Picker("", selection: $settings.highCPUThreshold) {
                             ForEach([70, 80, 85, 90, 95], id: \.self) { value in Text("\(value)%").tag(value) }
                         }
                         .labelsHidden()
-                        .fixedSize()
-                        .frame(width: 82, alignment: .trailing)
+                        .frame(width: 82)
                         .disabled(!settings.highCPUAlert)
+                        Toggle("", isOn: $settings.highCPUAlert)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .tint(Palette.accent)
                     }
-                    Toggle(isOn: $settings.driveHealthAlert) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Drive health")).font(.system(size: 11.5))
-                            Text(L("Warn when a drive reports a failing or unverified SMART status.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
-                    Toggle(isOn: $settings.externalDriveAlert) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("External drive connected")).font(.system(size: 11.5))
-                            Text(L("Show a reminder to review a newly connected removable drive.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
+                    settingsToggle(
+                        title: L("Drive health"),
+                        subtitle: L("Warn when a drive reports a failing or unverified SMART status."),
+                        isOn: $settings.driveHealthAlert
+                    )
+                    settingsToggle(
+                        title: L("External drive connected"),
+                        subtitle: L("Show a reminder to review a newly connected removable drive."),
+                        isOn: $settings.externalDriveAlert
+                    )
                 }
             }
             settingsCard {
@@ -496,7 +458,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("Allow Notifications…")).font(.system(size: 12, weight: .semibold))
                             Text(settings.notificationsEnabled ? L("Notifications are on.") : L("Notifications are off until you allow them."))
-                                .font(.system(size: 10)).foregroundStyle(.secondary)
+                                .font(.system(size: 10.5)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(notificationDenied ? L("Open Notification Settings") : L("Allow Notifications…")) {
@@ -511,12 +473,14 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.bordered)
                     }
-                    Divider()
-                    Toggle(isOn: $settings.soundEnabled) {
-                        Text(L("Play a sound when an action finishes")).font(.system(size: 11.5))
-                    }
+                    Divider().opacity(0.45)
+                    settingsToggle(
+                        title: L("Play a sound when an action finishes"),
+                        subtitle: nil,
+                        isOn: $settings.soundEnabled
+                    )
                     HStack {
-                        Text(L("Sound")).font(.system(size: 11))
+                        Text(L("Sound")).font(.system(size: 11.5))
                         Spacer()
                         Picker("", selection: $settings.soundName) {
                             ForEach(["Glass", "Hero", "Ping", "Pop", "Purr", "Submarine", "Tink"], id: \.self) { name in
@@ -524,22 +488,17 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .fixedSize()
-                        .frame(width: 140, alignment: .trailing)
-                        Button {
+                        .frame(width: 140)
+                        ActionIconButton(symbol: "play.circle", help: L("Sound"), tint: Palette.accent, size: 14) {
                             SoundPlayer.playSuccess(enabled: true, name: settings.soundName)
-                        } label: {
-                            Image(systemName: "play.circle")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                    Divider()
-                    Toggle(isOn: $settings.externalDrivePrompt) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Prompt to scan a connected drive")).font(.system(size: 11.5))
-                            Text(L("Show a prompt when a removable drive is connected.")).font(.system(size: 10)).foregroundStyle(.secondary)
                         }
                     }
+                    Divider().opacity(0.45)
+                    settingsToggle(
+                        title: L("Prompt to scan a connected drive"),
+                        subtitle: L("Show a prompt when a removable drive is connected."),
+                        isOn: $settings.externalDrivePrompt
+                    )
                 }
             }
         }
@@ -566,74 +525,205 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.bordered)
                     }
-                    Toggle(isOn: $settings.autoCheckAppUpdates) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Check app updates automatically")).font(.system(size: 11.5))
-                            Text(L("Once a day at launch. Only the app’s own update feed is contacted.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
-                    Toggle(isOn: $settings.appUpdatesInGlobalScan) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Include app updates in Scan")).font(.system(size: 11.5))
-                            Text(L("Add the read-only app update check to the Overview Scan button. This contacts each app's own feed.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
+                    settingsToggle(
+                        title: L("Check app updates automatically"),
+                        subtitle: L("Once a day at launch. Only the app’s own update feed is contacted."),
+                        isOn: $settings.autoCheckAppUpdates
+                    )
+                    settingsToggle(
+                        title: L("Include app updates in Scan"),
+                        subtitle: L("Add the read-only app update check to the Overview Scan button. This contacts each app's own feed."),
+                        isOn: $settings.appUpdatesInGlobalScan
+                    )
                     HStack {
-                        Text(L("Last app update check")).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                        Text(L("Last app update check")).font(.system(size: 10)).foregroundStyle(.secondary)
                         Spacer()
                         Text(settings.lastAppUpdateCheck.map { Fmt.dateTime($0) } ?? L("Never checked"))
-                            .font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                            .font(.system(size: 10)).foregroundStyle(.tertiary)
                     }
                     Text(L("Only app names, versions and the feed addresses those apps publish are used. Your documents, passwords and browsing data are never read."))
-                        .font(.system(size: 9.5)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 10)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             settingsCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle(isOn: $settings.autoCheckUpdates) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Automatic update checks")).font(.system(size: 11.5))
-                            Text(L("Check for a newer release once a day when a signed feed is configured.")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
+                    settingsToggle(
+                        title: L("Automatic update checks"),
+                        subtitle: L("Check for a newer release once a day when a signed feed is configured."),
+                        isOn: $settings.autoCheckUpdates
+                    )
                     TextField(L("Release feed URL"), text: $settings.feedURL)
                         .textFieldStyle(.roundedBorder)
                     TextField(L("Public signing key"), text: $settings.publicKey)
                         .textFieldStyle(.roundedBorder)
-                    Text(L("Updates are verified with an Ed25519 signature before a version is offered."))
+                    Text(L("Updates are verified with an Ed25519 signature and SHA-256 checksum before installing."))
                         .font(.system(size: 9.5)).foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         Button {
                             Task { await app.checkForUpdates(manual: true) }
                         } label: {
                             Label(L("Check for Updates…"), systemImage: "arrow.triangle.2.circlepath")
                         }
                         .buttonStyle(.bordered)
-                        .disabled(app.updateState == .checking)
-                        if case .available(let feed) = app.updateState, let url = URL(string: feed.url) {
-                            Button(L("Open Download Page")) { SystemActions.open(url) }
-                                .buttonStyle(.borderedProminent)
-                                .tint(Palette.accent)
-                        }
+                        .fixedSize()
+                        .disabled(app.updateState.isBusy)
                         Spacer()
-                        Text(app.updateState.message).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
+                        Text(app.updateState.message)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-            if case .available(let feed) = app.updateState {
-                settingsCard {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("\(L("Version")) \(feed.version)").font(.system(size: 12, weight: .semibold))
-                        if let notes = feed.notes {
-                            Text(notes).font(.system(size: 10.5)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
+            if let feed = app.updateState.feed {
+                updateAvailableCard(feed)
             }
             if settings.feedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || settings.publicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(L("No signed release feed is configured. Add a feed URL and its Ed25519 public key to enable update checks."))
                     .font(.system(size: 9.5)).foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private func updateAvailableCard(_ feed: UpdateFeed) -> some View {
+        let inPlace = SelfUpdater.canInstallInPlace()
+        let downloadable = SelfUpdater.canDownloadInApp(feed)
+        let notesLines = (feed.notes ?? "")
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+
+        return settingsCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 10) {
+                    IconTile(symbol: "arrow.down.circle.fill", tint: Palette.accent, size: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("\(L("Version")) \(feed.version)")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            if let build = feed.build, !build.isEmpty {
+                                Text("(\(build))")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            if case .readyToInstall = app.updateState {
+                                Pill(text: L("Verified"), icon: "checkmark.seal.fill", tint: Palette.green)
+                            }
+                        }
+                        Text(L("Installed: %@", UpdateChecker.currentVersion))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+
+                if !notesLines.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(L("What's changed"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(Array(notesLines.enumerated()), id: \.offset) { _, line in
+                            let cleaned = line.hasPrefix("- ") ? String(line.dropFirst(2))
+                                : (line.hasPrefix("• ") ? String(line.dropFirst(2)) : line)
+                            HStack(alignment: .top, spacing: 6) {
+                                Circle()
+                                    .fill(Palette.accent)
+                                    .frame(width: 4, height: 4)
+                                    .padding(.top, 5)
+                                Text(cleaned)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.03)))
+                }
+
+                switch app.updateState {
+                case .downloading(_, let progress, let status):
+                    VStack(alignment: .leading, spacing: 6) {
+                        ProgressView(value: progress)
+                            .tint(Palette.accent)
+                        HStack {
+                            Text(status)
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Spacer()
+                            Button(L("Cancel")) { app.cancelUpdateDownload() }
+                                .buttonStyle(.borderless)
+                                .controlSize(.small)
+                        }
+                    }
+
+                case .readyToInstall(let staged):
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L("Signature and checksum verified. Fettle will quit, replace %@, and reopen automatically.", PathDisplay.short(Bundle.main.bundleURL.path)))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            Button {
+                                app.installStagedUpdate(staged)
+                            } label: {
+                                Label(L("Install & Relaunch"), systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Palette.accent)
+                            Button(L("Cancel")) { app.cancelUpdateDownload() }
+                                .buttonStyle(.bordered)
+                            Spacer()
+                        }
+                    }
+
+                case .installing:
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(L("Installing update and relaunching…"))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+
+                default:
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            if inPlace.allowed && downloadable {
+                                Button {
+                                    app.startUpdateDownload(feed)
+                                } label: {
+                                    Label(L("Download & Install"), systemImage: "arrow.down.circle.fill")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Palette.accent)
+                                if let url = URL(string: feed.url) {
+                                    Button(L("Open Download Page")) { SystemActions.open(url) }
+                                        .buttonStyle(.bordered)
+                                }
+                            } else if let url = URL(string: feed.url) {
+                                Button(L("Open Download Page")) { SystemActions.open(url) }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(Palette.accent)
+                            }
+                            Spacer()
+                        }
+                        if !inPlace.allowed, let reason = inPlace.reason {
+                            Text(reason)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if !downloadable {
+                            Text(L("In-app install requires an HTTPS ZIP release archive. Use Open Download Page instead."))
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
             }
         }
     }
@@ -678,17 +768,34 @@ struct SettingsView: View {
 
     private func settingsTitle(_ title: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: 20, weight: .bold, design: .rounded))
-            Text(subtitle).font(.system(size: 10.5)).foregroundStyle(.secondary)
+            Text(title).font(.system(size: 21, weight: .bold, design: .rounded))
+            Text(subtitle).font(.system(size: 11.5)).foregroundStyle(.secondary)
         }
+    }
+
+    private func settingsToggle(title: String, subtitle: String?, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 12, weight: .semibold))
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .tint(Palette.accent)
+        .frame(maxWidth: .infinity)
     }
 
     private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Palette.card(scheme)))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.stroke(scheme), lineWidth: 1))
+            .card(padding: 15, radius: 13)
     }
 
     private func reschedule() {
@@ -713,5 +820,36 @@ struct SettingsView: View {
         if panel.runModal() == .OK {
             panel.urls.forEach { app.ignoreList.add($0) }
         }
+    }
+}
+
+private struct SettingsSidebarRow: View {
+    var item: SettingsView.SettingsTab
+    var isSelected: Bool
+    var action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? Palette.accent : .secondary)
+                    .frame(width: 17)
+                Text(item.title)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                Spacer()
+            }
+            .foregroundStyle(isSelected ? Color.primary : (hovering ? Color.primary.opacity(0.9) : Color.secondary))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6.5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Palette.accent.opacity(0.12) : (hovering ? Color.primary.opacity(0.05) : Color.clear))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }

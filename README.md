@@ -352,8 +352,12 @@ in Settings once. The feed is a JSON object like:
 The signature is over the UTF-8 string `version|build|url|sha256` (empty strings where
 a field is absent), using an Ed25519 key whose raw 32-byte public key is entered as
 base64 in Settings. A feed is only offered when that signature verifies and the
-version is newer. Fettle never downloads or installs an update itself; it opens the
-download page.
+version is newer. When an update is available, Fettle displays the release notes
+(**What's changed**) and can download the HTTPS ZIP in-app, verify its SHA-256
+checksum, bundle identifier, version and code signature, confirm, swap the app bundle
+and relaunch (falling back to **Open Download Page** when running from a read-only
+disk image or non-writable folder). Pass `FETTLE_RELEASE_NOTES` to `make release` to
+populate `"notes"` in `dist/feed.json`.
 </details>
 
 <details>

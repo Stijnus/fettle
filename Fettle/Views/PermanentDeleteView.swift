@@ -6,6 +6,7 @@ struct PermanentDeleteView: View {
     @ObservedObject var model: PermanentDeleteModel
     @Environment(\.colorScheme) private var scheme
     @State private var isTargeted = false
+    @State private var isHoveringDropZone = false
     @State private var detailItem: ScanItem?
 
     var body: some View {
@@ -24,7 +25,8 @@ struct PermanentDeleteView: View {
                 .tint(Palette.coral)
                 .controlSize(.large)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Layout.horizontalPadding)
+            .contentColumn()
             .padding(.top, 22)
             .padding(.bottom, 12)
 
@@ -42,47 +44,52 @@ struct PermanentDeleteView: View {
                     }
                     if !model.refusals.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(L("This location is protected")).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.coral)
+                            Text(L("This location is protected")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Palette.coral)
                             ForEach(Array(model.refusals.enumerated()), id: \.offset) { _, line in
-                                Text(line).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
+                                Text(line).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
                             }
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.coral.opacity(0.06)))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.coral.opacity(scheme == .dark ? 0.11 : 0.06)))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.coral.opacity(0.22), lineWidth: 1))
                     }
                     HStack(spacing: 16) {
                         Label(L("This is separate from Disk Cleanup and the Uninstaller."), systemImage: "arrow.triangle.branch")
-                            .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
                         Spacer()
                         Label(L("Symlinks are removed as links. Their targets are never followed."), systemImage: "link")
-                            .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 2)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, Layout.horizontalPadding)
                 .padding(.bottom, 24)
+                .contentColumn()
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 12) {
                 HStack(spacing: 7) {
-                    Image(systemName: "xmark.bin.fill").foregroundStyle(Palette.coral)
+                    Image(systemName: "xmark.bin.fill").foregroundStyle(model.items.isEmpty ? Color.secondary : Palette.coral)
                     Text(model.items.isEmpty ? L("No files were chosen.") : L("%d items selected · %@", model.items.count, Fmt.bytes(model.totalBytes)))
-                        .font(.system(size: 12, weight: .medium)).monospacedDigit()
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(model.items.isEmpty ? .secondary : .primary)
+                        .monospacedDigit()
                 }
                 Spacer()
                 if model.isCalculating {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text(L("Calculating…")).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Text(L("Calculating…")).font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }
                 if !model.items.isEmpty {
                     Button(L("Clear List")) { model.clear() }
-                        .buttonStyle(.borderless)
-                        .padding(.trailing, 8)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                         .disabled(model.isWorking)
                 }
                 Button {
@@ -95,10 +102,10 @@ struct PermanentDeleteView: View {
                 .controlSize(.large)
                 .disabled(model.items.isEmpty || model.isCalculating || model.isWorking)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Layout.horizontalPadding)
             .padding(.vertical, 11)
-            .background(.regularMaterial)
-            .overlay(alignment: .top) { Divider().opacity(0.5) }
+            .contentColumn()
+            .bottomBarSurface()
         }
         .sheet(item: $model.confirmation) { request in
             ConfirmationSheet(request: request) { model.performConfirmed(request) } onCancel: { model.confirmation = nil }
@@ -111,29 +118,37 @@ struct PermanentDeleteView: View {
     }
 
     private var dropZone: some View {
-        VStack(spacing: 12) {
-            ZStack {
-                Circle().fill(Palette.coral.opacity(0.10)).frame(width: 72, height: 72)
-                Image(systemName: isTargeted ? "arrow.down.doc.fill" : "xmark.bin")
-                    .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(Palette.coral)
+        Button {
+            chooseFiles()
+        } label: {
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle().fill(Palette.coral.opacity(isTargeted ? 0.18 : 0.11)).frame(width: 72, height: 72)
+                    Image(systemName: isTargeted ? "arrow.down.doc.fill" : "xmark.bin")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(Palette.coral)
+                }
+                Text(isTargeted ? L("Drop files or folders") : L("Drop files or folders here to review their exact paths and sizes."))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                Text(L("A separate, deliberate erase.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
-            Text(isTargeted ? L("Drop files or folders") : L("Drop files or folders here to review their exact paths and sizes."))
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .multilineTextAlignment(.center)
-            Text(L("A separate, deliberate erase.")).font(.system(size: 11)).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 40)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Palette.coral.opacity(isTargeted ? 0.09 : (isHoveringDropZone ? 0.05 : 0.025)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(style: StrokeStyle(lineWidth: isTargeted ? 1.8 : 1.4, dash: [7, 5]))
+                            .foregroundStyle(Palette.coral.opacity(isTargeted ? 0.72 : (isHoveringDropZone ? 0.45 : 0.28)))
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 38)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Palette.coral.opacity(isTargeted ? 0.07 : 0.025))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(style: StrokeStyle(lineWidth: 1.4, dash: [7, 5]))
-                        .foregroundStyle(Palette.coral.opacity(isTargeted ? 0.6 : 0.28))
-                )
-        )
+        .buttonStyle(.plain)
+        .onHover { isHoveringDropZone = $0 }
         .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
             handleDrop(providers)
             return true
@@ -143,43 +158,39 @@ struct PermanentDeleteView: View {
     private var itemsList: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(L("Review before erasing")).font(.system(size: 12, weight: .semibold))
-                Text("\(model.items.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                Text(L("Review before erasing")).font(.system(size: 12.5, weight: .semibold))
+                Text("\(model.items.count)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Text(L("Exact path")).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                Text(L("Exact path")).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
             }
-            .padding(.bottom, 6)
-            ForEach(model.items) { item in
+            .padding(.bottom, 8)
+            ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
                 HStack(spacing: 10) {
                     IconTile(symbol: item.fingerprint.isDirectory ? "folder.fill" : "doc.fill", tint: Palette.coral, size: 28)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 1.5) {
                         Text(item.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                        Text(item.path).font(.system(size: 9.5, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                        Text(item.path).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                         if item.fingerprint.isDirectory {
-                            Text(L("Folders are removed with their contents.")).font(.system(size: 9)).foregroundStyle(.tertiary)
+                            Text(L("Folders are removed with their contents.")).font(.system(size: 10)).foregroundStyle(.tertiary)
                         }
                     }
                     Spacer()
-                    Text(Fmt.bytes(item.size)).font(.system(size: 10.5, weight: .semibold).monospacedDigit()).foregroundStyle(.secondary)
-                    Button { detailItem = item } label: { Image(systemName: "info.circle") }
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
-                    Button {
-                        model.remove(item)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
+                    Text(Fmt.bytes(item.size)).font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.secondary)
+                    ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12) {
+                        detailItem = item
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help(L("Remove from list"))
+                    ActionIconButton(symbol: "xmark.circle.fill", help: L("Remove from list"), tint: .secondary, size: 12) {
+                        model.remove(item)
+                    }
                     .disabled(model.isWorking)
                 }
                 .padding(.vertical, 6)
-                Divider().opacity(0.35)
+                if index < model.items.count - 1 {
+                    Divider().opacity(0.32)
+                }
             }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Palette.card(scheme)))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.stroke(scheme), lineWidth: 1))
+        .card(padding: 15, radius: 14)
     }
 
     private func chooseFiles() {
