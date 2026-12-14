@@ -24,13 +24,13 @@ struct MenuBarPopoverView: View {
                         Text(message).font(.system(size: 9.5)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    }
+                    .padding(12)
                 }
-                .padding(14)
+                Divider().opacity(0.5)
+                footer
             }
-            Divider().opacity(0.5)
-            footer
-        }
-        .frame(width: 368, height: 544)
+            .frame(width: 368, height: 576)
         .background(Palette.background(scheme))
         .preferredColorScheme(app.settings.appearance.colorScheme)
     }
@@ -280,7 +280,7 @@ private struct MenuBarQuickButton: View {
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
+            .frame(height: 48)
             .background(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(hovering ? Palette.cardHover(scheme) : Palette.card(scheme))

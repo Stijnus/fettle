@@ -31,7 +31,7 @@ struct OverviewView: View {
                     HStack(alignment: .top, spacing: 16) {
                         historyCard
                         quickActions
-                            .frame(width: 280)
+                            .frame(width: 300)
                     }
                 }
             }
@@ -152,7 +152,7 @@ struct OverviewView: View {
                     value: app.lastScanDate.map { Fmt.relativeDate($0) } ?? L("Never scanned"),
                     tint: Palette.blue,
                     help: app.lastScanDate.map { Fmt.dateTime($0) } ?? ""
-                ))
+                ), reserveChevronSpace: true)
             }
             .frame(minWidth: 230, idealWidth: 265, maxWidth: 280)
         }

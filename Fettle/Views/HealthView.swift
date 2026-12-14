@@ -421,6 +421,7 @@ struct HealthView: View {
                                 Image(systemName: "ellipsis.circle").font(.system(size: 11))
                             }
                             .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
                             .frame(width: 20)
                         }
                     }
@@ -1069,9 +1070,9 @@ struct HealthView: View {
             HStack {
                 SectionTitle(title: title, subtitle: L("Quit asks the app to close. Force Quit can lose unsaved work."))
                 Spacer()
-                Button(L("All processes")) { showAllProcesses = true }
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 9.5))
+                SectionNavButton(title: L("All processes")) {
+                    showAllProcesses = true
+                }
             }
             if processes.isEmpty {
                 Text(L("No process readings yet.")).font(.system(size: 10.5)).foregroundStyle(.secondary).padding(.vertical, 14)
@@ -1456,6 +1457,7 @@ struct ProcessTable: View {
                         Image(systemName: "ellipsis.circle").font(.system(size: 11))
                     }
                     .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
                     .frame(width: 20)
                     .disabled(!process.canManage)
                 }

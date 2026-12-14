@@ -338,8 +338,6 @@ struct SectionNavButton: View {
 struct HeaderMoreMenu<MenuContent: View>: View {
     var helpText: String = L("More options")
     @ViewBuilder var content: MenuContent
-    @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
 
     var body: some View {
         Menu {
@@ -347,22 +345,14 @@ struct HeaderMoreMenu<MenuContent: View>: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.primary.opacity(0.82))
-                .frame(width: 34, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(hovering ? Palette.cardHover(scheme) : Palette.cardStrong(scheme))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(hovering ? Palette.strokeHover(scheme) : Palette.stroke(scheme), lineWidth: 1)
-                        )
-                )
+                .frame(width: 18)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .controlSize(.large)
         .menuIndicator(.hidden)
         .fixedSize()
         .help(helpText)
-        .onHover { hovering = $0 }
     }
 }
 
@@ -675,6 +665,7 @@ struct SummaryLabel: View {
 
 struct SummaryFactRow: View {
     var fact: SummaryFact
+    var reserveChevronSpace: Bool = false
     @State private var hovering = false
 
     var body: some View {
@@ -706,6 +697,9 @@ struct SummaryFactRow: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(hovering ? fact.tint : Color.secondary.opacity(0.5))
+                    .frame(width: 8)
+            } else if reserveChevronSpace {
+                Color.clear.frame(width: 8, height: 1)
             }
         }
         .padding(.horizontal, 6)

@@ -153,7 +153,8 @@ struct SettingsView: View {
                             ForEach(AppearanceMode.allCases) { mode in Text(mode.title).tag(mode) }
                         }
                         .labelsHidden()
-                        .frame(width: 170)
+                        .fixedSize()
+                        .frame(width: 180, alignment: .trailing)
                     }
                     Divider().opacity(0.45)
                     HStack {
@@ -166,7 +167,8 @@ struct SettingsView: View {
                             ForEach(AppLanguage.allCases) { language in Text(language.title).tag(language) }
                         }
                         .labelsHidden()
-                        .frame(width: 170)
+                        .fixedSize()
+                        .frame(width: 180, alignment: .trailing)
                     }
                     Divider().opacity(0.45)
                     HStack {
@@ -179,7 +181,8 @@ struct SettingsView: View {
                             ForEach([10, 50, 100, 500, 1_000], id: \.self) { value in Text("\(value) MB").tag(value) }
                         }
                         .labelsHidden()
-                        .frame(width: 170)
+                        .fixedSize()
+                        .frame(width: 180, alignment: .trailing)
                     }
                 }
             }
@@ -200,7 +203,8 @@ struct SettingsView: View {
                             ForEach([2, 3, 5, 10], id: \.self) { value in Text(L("%d seconds", value)).tag(value) }
                         }
                         .labelsHidden()
-                        .frame(width: 170)
+                        .fixedSize()
+                        .frame(width: 180, alignment: .trailing)
                     }
                     Divider().opacity(0.45)
                     settingsToggle(
@@ -369,7 +373,8 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 170)
+                        .fixedSize()
+                        .frame(width: 180, alignment: .trailing)
                         .onChange(of: settings.reminderIntervalDays) { _, _ in reschedule() }
                     }
                     Divider().opacity(0.45)
@@ -388,7 +393,8 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 170)
+                        .fixedSize()
+                        .frame(width: 180, alignment: .trailing)
                     }
                     Divider().opacity(0.45)
                     settingsToggle(
@@ -407,7 +413,8 @@ struct SettingsView: View {
                                 }
                             }
                             .labelsHidden()
-                            .frame(width: 190)
+                            .fixedSize()
+                            .frame(width: 210, alignment: .trailing)
                         }
                     }
                 }
