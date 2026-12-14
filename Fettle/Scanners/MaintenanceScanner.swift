@@ -7,6 +7,7 @@ enum MaintenanceScanner {
         var includeAliases = true
         var includeLaunchAgents = true
         var includeBrokenPreferences = true
+        var deepScan = false
         var extraAppRoots: [URL] = []
         var installedBundleIDsOverride: Set<String>? = nil
     }
@@ -51,7 +52,9 @@ enum MaintenanceScanner {
         }
 
         notes.append(L("Repair covers your broken aliases, damaged preferences, invalid personal LaunchAgents and confirmed leftovers. System files, live preferences and security settings are never changed."))
-        if items.contains(where: { $0.category == .leftover && $0.isInformational }) {
+        if options.deepScan {
+            notes.append(L("Deep scan is on. Single-location leftovers and matching app-name folders are listed for manual review and are never selected automatically."))
+        } else if items.contains(where: { $0.category == .leftover && $0.isInformational }) {
             notes.append(L("Only one leftover location was found, so this stays informational."))
         }
         return finish(started: started, items: items, skipped: skipped, notes: notes)
@@ -415,6 +418,7 @@ enum MaintenanceScanner {
         cancelled: @escaping @Sendable () -> Bool
     ) -> [ScanItem] {
         var leftovers: [String: [URL]] = [:]
+        var buildOnlyMatches: [String: URL] = [:]
         let locations: [(url: URL, normalizer: (String) -> String?)] = [
             (AppPaths.caches, { name in name }),
             (AppPaths.logs, { name in name }),
@@ -451,7 +455,14 @@ enum MaintenanceScanner {
                 let lowerID = identifier.lowercased()
                 if installed.contains(lowerID) || running.contains(lowerID) { continue }
                 // Apps in subfolders or other places are found through LaunchServices.
-                if !NSWorkspace.shared.urlsForApplications(withBundleIdentifier: identifier).isEmpty { continue }
+                let registeredApps = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: identifier)
+                if !registeredApps.isEmpty {
+                    if options.deepScan, registeredApps.allSatisfy({ isBuildArtifactApp($0) }) {
+                        buildOnlyMatches[identifier] = registeredApps[0]
+                    } else {
+                        continue
+                    }
+                }
                 // Keep vendor infrastructure (updaters, helpers, keystone) out of
                 // confirmed cleanup, and do not call something a leftover when
                 // another app from the same vendor is still installed.
@@ -462,11 +473,17 @@ enum MaintenanceScanner {
         }
 
         var items: [ScanItem] = []
+        var unownedTokens = Set<String>()
         for (identifier, urls) in leftovers.sorted(by: { $0.key < $1.key }) {
             if cancelled() { break }
             let lower = identifier.lowercased()
             let helperLike = ["updater", "update", "helper", "keystone", "crashpad", "xpc", "daemon", "agent", "launcher"].contains { lower.contains($0) }
-            let confirmed = urls.count >= 2 && !helperLike
+            let buildOnlyURL = buildOnlyMatches[identifier]
+            let confirmed = urls.count >= 2 && !helperLike && buildOnlyURL == nil
+            let isDeepCandidate = options.deepScan && !confirmed && !helperLike
+            if !helperLike {
+                unownedTokens.formUnion(appTokens(fromBundleID: identifier))
+            }
             for url in urls {
                 if cancelled() { break }
                 guard let fingerprint = FileSafety.fingerprint(of: url) else { continue }
@@ -476,6 +493,12 @@ enum MaintenanceScanner {
                     primaryDetail = L("No installed app claims bundle identifier %@, and matching leftovers appear in %d places.", identifier, urls.count)
                 } else if helperLike && urls.count >= 2 {
                     primaryDetail = L("This identifier looks like a shared helper or updater, so Fettle keeps it informational.")
+                } else if isDeepCandidate {
+                    if let buildOnlyURL {
+                        primaryDetail = L("Only found in a build or archive folder: %@", PathDisplay.short(buildOnlyURL.path))
+                    } else {
+                        primaryDetail = L("Only one leftover location was found. Deep scan lets you review and move it to the Trash manually.")
+                    }
                 } else {
                     primaryDetail = L("Only one leftover location was found, so this stays informational.")
                 }
@@ -483,6 +506,9 @@ enum MaintenanceScanner {
                 if let other = urls.first(where: { $0 != url }) {
                     evidence.append(L("Also found: %@", PathDisplay.short(other.path)))
                 }
+                let canonicalURL = FileSafety.canonicalPathPreservingLastComponent(url.path)
+                let isAppData = FileSafety.isInside(canonicalURL, root: FileSafety.canonicalPath(AppPaths.containers.path))
+                    || FileSafety.isInside(canonicalURL, root: FileSafety.canonicalPath(AppPaths.applicationSupport.path))
                 items.append(ScanItem.make(
                     url: url,
                     category: .leftover,
@@ -493,8 +519,289 @@ enum MaintenanceScanner {
                     evidence: evidence,
                     bundleID: identifier,
                     appName: identifier,
-                    informational: !confirmed,
-                    isAppData: url.path.hasPrefix(AppPaths.containers.path + "/") || url.path.hasPrefix(AppPaths.applicationSupport.path + "/"),
+                    informational: !confirmed && !isDeepCandidate,
+                    isDeepScanCandidate: isDeepCandidate,
+                    isAppData: isAppData,
+                    scope: .maintenance
+                ))
+            }
+        }
+
+        if options.deepScan && !cancelled() {
+            items += scanPlainNameLeftovers(
+                options: options,
+                installedIDs: installed,
+                runningIDs: running,
+                unownedBundleTokens: unownedTokens,
+                ignoreList: ignoreList,
+                skipped: &skipped,
+                cancelled: cancelled
+            )
+        }
+        return items
+    }
+
+    /// Deep scan only: checks whether a LaunchServices hit is merely a local dev
+    /// build, archive, or Trash copy rather than an installed app.
+    static func isBuildArtifactApp(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.path.lowercased()
+        let markers = [
+            "/deriveddata/", "/dist/", "/build/", "/.build/", "/.build-release/",
+            "/target/", "/node_modules/", "/.trash/", "/archives/", "/intermediates.noindex/"
+        ]
+        return markers.contains { path.contains($0) }
+    }
+
+    private static let genericBundleTokens: Set<String> = [
+        "com", "org", "net", "io", "app", "local", "dev", "co", "me", "ai",
+        "de", "nl", "uk", "eu", "fr", "jp", "ca", "au", "mac", "macos", "osx",
+        "desktop", "client", "helper", "agent", "daemon", "updater", "update",
+        "launcher", "service", "services", "core", "kit", "lib", "sdk", "cli",
+        "tool", "tools", "test", "tests", "selftest", "uiverify", "followup",
+        "cache", "full", "overview", "beta", "alpha", "pro", "lite", "free",
+        "studio", "sync", "cloud", "web", "mobile", "ios", "data", "prefs",
+        "settings", "config", "software", "apps", "inc", "ltd", "labs", "tech",
+        "probe", "verify", "audit", "demo", "sandbox", "sand", "binarycookies"
+    ]
+
+    /// Extracts meaningful lowercase app tokens (length >= 4) from a reverse-DNS
+    /// identifier, excluding generic TLDs and infrastructure words.
+    static func appTokens(fromBundleID identifier: String) -> Set<String> {
+        let parts = identifier.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        var tokens = Set<String>()
+        for part in parts where part.count >= 4 && !genericBundleTokens.contains(part) {
+            if part.allSatisfy(\.isNumber) { continue }
+            tokens.insert(part)
+        }
+        return tokens
+    }
+
+    /// Plain folder/plist names belonging to macOS, Apple services, Fettle itself,
+    /// or common shared developer/CLI runtimes that have no `.app` bundle.
+    private static let protectedPlainNames: Set<String> = [
+        // macOS & Apple built-in directories and daemons
+        "accounts", "addressbook", "animoji", "apple", "application support", "appstore",
+        "askpermission", "assistant", "audiocomponents", "baseband", "bird", "bluetooth",
+        "caches", "calendars", "callhistorydb", "callhistorytransactions", "categories",
+        "certificates", "cloudd", "clouddocs", "cloudkit", "contacts", "controlcenter",
+        "coredata", "coremedia", "coreservices", "coresimulator", "crashreporter",
+        "datadetectors", "desktop", "diagnosticreports", "differentialprivacy", "diskimages",
+        "dock", "facetime", "familycircle", "familycircled", "fettle", "fettlesync",
+        "fileprovider", "finder", "fontcollections", "fonts", "gamecenter", "geoservices",
+        "group containers", "helpviewer", "homeenergyd", "homekit", "icdd", "icloud",
+        "identityservices", "imessage", "inputmethods", "intelligenceflow", "itunes",
+        "keyboard", "keyboardservices", "keychains", "knowledge", "launchagents",
+        "locationaccessstored", "locationd", "loginwindow", "logs", "mail", "maps",
+        "mediaanalysis", "mediaservices", "messages", "metadata", "mobilemeaccounts",
+        "mobilesync", "music", "network", "networkserviceproxy", "news", "notes",
+        "notificationcenter", "passes", "passkit", "pbs", "personalizationportrait",
+        "photoanalysisd", "photos", "podcasts", "preferences", "preview", "printers",
+        "privacy", "privacypreservingmeasurement", "proactiveeventtracker", "pushkit",
+        "quicklook", "reminders", "safari", "sandbox", "saved application state",
+        "screensavers", "security", "services", "sesstorage", "shared", "sharing",
+        "shortcuts", "sidecar", "siri", "sirittsservice", "sound", "speech", "spotlight",
+        "stocks", "stocks2", "suggestions", "syncservices", "system", "systempreferences",
+        "systemsettings", "temporaryitems", "timemachine", "tips", "trial", "tv",
+        "ubiquity", "voice", "voicememos", "weather", "webkit", "widgets", "windowmanager",
+        "workflow", "xprotect",
+        // Common shared developer/CLI runtimes & non-bundle tools
+        "adobe", "android", "anthropic", "arduino", "aws", "azure", "blender", "brew",
+        "bun", "capacitor", "cargo", "cef", "chromium", "claude", "cocoapods", "code",
+        "codex", "colima", "composer", "conda", "cursor", "dart", "deno", "docker",
+        "dotnet", "dropbox", "electron", "epic", "firebase", "firefox", "flutter",
+        "gcloud", "gemini", "gh", "git", "github", "gnupg", "go", "golang", "google",
+        "gpg", "gradle", "homebrew", "java", "jetbrains", "jupyter", "kicad", "kotlin",
+        "kube", "kubectl", "llvm", "maestro", "maven", "microsoft", "miniconda",
+        "mozilla", "nix", "node", "nodejs", "npm", "nvm", "ollama", "onedrive",
+        "openai", "openjdk", "openssl", "openvpn", "persistentlocalhost", "pip", "pnpm",
+        "podman", "poetry", "postgres", "postgresql", "psresourceget", "pyenv", "python",
+        "rbenv", "reactnative", "ruby", "rust", "rustup", "sbt", "sdkman", "ssh",
+        "steam", "swift", "swiftpm", "synology", "tailscale", "terraform", "texlive",
+        "tmux", "unity", "unreal", "uv", "vim", "virtualenv", "vitest", "vscode",
+        "wireguard", "xcode", "yarn", "zsh"
+    ]
+
+    private static func normalizePlainName(_ name: String) -> String {
+        String(name.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    private static func installedAppNameTokens(
+        options: Options,
+        installedIDs: Set<String>,
+        runningIDs: Set<String>
+    ) -> Set<String> {
+        var tokens = Set<String>()
+        for id in installedIDs.union(runningIDs) {
+            tokens.formUnion(appTokens(fromBundleID: id))
+        }
+        var roots: [URL]
+        if let override = ProcessInfo.processInfo.environment["FETTLE_APPS_ROOT"], !override.isEmpty {
+            roots = [URL(fileURLWithPath: override, isDirectory: true)]
+        } else {
+            roots = [
+                URL(fileURLWithPath: "/Applications"),
+                URL(fileURLWithPath: "/System/Applications"),
+                AppPaths.applications
+            ]
+        }
+        roots += options.extraAppRoots
+
+        func recordAppName(_ raw: String) {
+            let trimmed = raw.hasSuffix(".app") ? String(raw.dropLast(4)) : raw
+            let compact = normalizePlainName(trimmed)
+            if compact.count >= 3 { tokens.insert(compact) }
+            let words = trimmed.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            if let first = words.first, first.count >= 4 { tokens.insert(first) }
+        }
+
+        if options.installedBundleIDsOverride == nil {
+            for root in roots {
+                for url in FileSafety.children(of: root) {
+                    if url.pathExtension.lowercased() == "app" {
+                        recordAppName(url.lastPathComponent)
+                        if let info = FileSafety.appBundleInfo(at: url) {
+                            recordAppName(info.name)
+                            tokens.formUnion(appTokens(fromBundleID: info.id))
+                        }
+                    } else if FileSafety.isDirectory(url) && !FileSafety.isSymbolicLink(url) {
+                        for child in FileSafety.children(of: url) where child.pathExtension.lowercased() == "app" {
+                            recordAppName(child.lastPathComponent)
+                            if let info = FileSafety.appBundleInfo(at: child) {
+                                recordAppName(info.name)
+                                tokens.formUnion(appTokens(fromBundleID: info.id))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for app in NSWorkspace.shared.runningApplications {
+            if let name = app.localizedName { recordAppName(name) }
+            if let url = app.bundleURL { recordAppName(url.lastPathComponent) }
+        }
+        if let ownName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String {
+            recordAppName(ownName)
+        }
+        return tokens
+    }
+
+    /// Deep scan only: surfaces plain app-name folders/plists (not reverse-DNS
+    /// bundle IDs) only when they either appear in >= 2 standard Library folders
+    /// OR corroborate an unowned bundle ID's app token. Never surfaces macOS
+    /// daemons, shared CLI runtimes, or names matching any installed/running app.
+    private static func scanPlainNameLeftovers(
+        options: Options,
+        installedIDs: Set<String>,
+        runningIDs: Set<String>,
+        unownedBundleTokens: Set<String>,
+        ignoreList: [String],
+        skipped: inout [SkippedItem],
+        cancelled: @escaping @Sendable () -> Bool
+    ) -> [ScanItem] {
+        let ownedTokens = installedAppNameTokens(options: options, installedIDs: installedIDs, runningIDs: runningIDs)
+        let dirRoots = [
+            AppPaths.applicationSupport,
+            AppPaths.caches,
+            AppPaths.httpStorages,
+            AppPaths.logs
+        ]
+
+        var byKey: [String: (display: String, dirs: [URL], plists: [URL])] = [:]
+
+        func isSafePlainCandidate(_ rawName: String, key: String) -> Bool {
+            guard !rawName.isEmpty, !rawName.hasPrefix("."), !rawName.hasPrefix("@") else { return false }
+            guard !FileSafety.isBundleIdentifierLike(rawName), !FileSafety.isAppleIdentifier(rawName) else { return false }
+            guard key.count >= 4, !key.allSatisfy(\.isNumber) else { return false }
+            let lower = rawName.lowercased()
+            if lower.contains("helper") || lower.contains("crashpad") || lower.contains("updater")
+                || lower.contains("telemetry") || lower.contains("daemon") || lower.contains("agent") {
+                return false
+            }
+            if protectedPlainNames.contains(lower) || protectedPlainNames.contains(key) { return false }
+            if lower.hasPrefix("fettle") || key.hasPrefix("fettle") { return false }
+            if ownedTokens.contains(key) { return false }
+            // Also protect versioned/suffixed variants of installed apps (e.g. CleanMyMac_5, Antigravity IDE).
+            if ownedTokens.contains(where: { token in
+                token.count >= 5 && (key.hasPrefix(token) || token.hasPrefix(key))
+            }) {
+                return false
+            }
+            return true
+        }
+
+        for root in dirRoots {
+            guard FileManager.default.fileExists(atPath: root.path) else { continue }
+            for url in listChildren(of: root, category: .leftover, skipped: &skipped) {
+                if cancelled() { return [] }
+                guard FileSafety.isDirectory(url), !FileSafety.isSymbolicLink(url) else { continue }
+                let name = url.lastPathComponent
+                let key = normalizePlainName(name)
+                guard isSafePlainCandidate(name, key: key) else { continue }
+                guard FileSafety.isPathAllowed(url, scope: .maintenance) else { continue }
+                if DiskCleanupScanner.isIgnored(url, ignoreList) {
+                    skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .leftover))
+                    continue
+                }
+                var entry = byKey[key] ?? (display: name, dirs: [], plists: [])
+                entry.dirs.append(url)
+                byKey[key] = entry
+            }
+        }
+
+        // Plain-name plists in ~/Library/Preferences are only attached when a
+        // matching plain-name directory already exists in one of the folder roots.
+        if FileManager.default.fileExists(atPath: AppPaths.preferences.path) {
+            for url in listChildren(of: AppPaths.preferences, category: .leftover, skipped: &skipped) {
+                if cancelled() { return [] }
+                let fileName = url.lastPathComponent
+                guard fileName.hasSuffix(".plist"), !FileSafety.isSymbolicLink(url) else { continue }
+                let stem = String(fileName.dropLast(6))
+                let key = normalizePlainName(stem)
+                guard var entry = byKey[key] else { continue }
+                guard FileSafety.isPathAllowed(url, scope: .maintenance) else { continue }
+                if DiskCleanupScanner.isIgnored(url, ignoreList) {
+                    skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .leftover))
+                    continue
+                }
+                entry.plists.append(url)
+                byKey[key] = entry
+            }
+        }
+
+        var items: [ScanItem] = []
+        for (key, entry) in byKey.sorted(by: { $0.key < $1.key }) {
+            if cancelled() { break }
+            let allURLs = entry.dirs + entry.plists
+            let multiLocation = allURLs.count >= 2
+            let corroboratedByBundle = unownedBundleTokens.contains(key)
+            guard multiLocation || corroboratedByBundle else { continue }
+            for url in allURLs {
+                if cancelled() { break }
+                guard let fingerprint = FileSafety.fingerprint(of: url) else { continue }
+                let primaryDetail: String
+                if multiLocation {
+                    primaryDetail = L("No installed app matches \"%@\", and matching folders appear in %d places. Review carefully before moving to the Trash.", entry.display, allURLs.count)
+                } else {
+                    primaryDetail = L("Matches an unowned app identifier and no installed app claims \"%@\". Review carefully before moving to the Trash.", entry.display)
+                }
+                var evidence = [primaryDetail]
+                if let other = allURLs.first(where: { $0 != url }) {
+                    evidence.append(L("Also found: %@", PathDisplay.short(other.path)))
+                }
+                let canonicalURL = FileSafety.canonicalPathPreservingLastComponent(url.path)
+                let isAppData = FileSafety.isInside(canonicalURL, root: FileSafety.canonicalPath(AppPaths.applicationSupport.path))
+                items.append(ScanItem.make(
+                    url: url,
+                    category: .leftover,
+                    size: fingerprint.size,
+                    fingerprint: fingerprint,
+                    location: PathDisplay.short(url.deletingLastPathComponent().path),
+                    detail: primaryDetail,
+                    evidence: evidence,
+                    appName: entry.display,
+                    informational: false,
+                    isDeepScanCandidate: true,
+                    isAppData: isAppData,
                     scope: .maintenance
                 ))
             }

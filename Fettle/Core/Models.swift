@@ -225,6 +225,7 @@ struct ScanItem: Identifiable, Hashable, Codable, Sendable {
     var bundleID: String?
     var appName: String?
     var isInformational: Bool = false
+    var isDeepScanCandidate: Bool = false
     var isProtected: Bool = false
     var isAppData: Bool = false
     var isRunningApp: Bool = false
@@ -246,6 +247,7 @@ struct ScanItem: Identifiable, Hashable, Codable, Sendable {
         bundleID: String? = nil,
         appName: String? = nil,
         informational: Bool = false,
+        isDeepScanCandidate: Bool = false,
         isProtected: Bool = false,
         isAppData: Bool = false,
         scope: ActionScope = .none
@@ -263,6 +265,7 @@ struct ScanItem: Identifiable, Hashable, Codable, Sendable {
             bundleID: bundleID,
             appName: appName,
             isInformational: informational,
+            isDeepScanCandidate: isDeepScanCandidate,
             isProtected: isProtected,
             isAppData: isAppData,
             scope: scope

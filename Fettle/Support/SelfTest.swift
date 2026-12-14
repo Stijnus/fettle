@@ -1144,6 +1144,94 @@ enum SelfTest {
             try expect(!cancelledRun.succeeded && !cancelledRun.timedOut && elapsed < 1.0, "Shell.run did not honour immediate cancellation (elapsed=\(elapsed))")
             return "kernelName match and Shell cancellation verified"
         }
+
+        runner.test("safe Deep scan surfaces reviewable leftovers while protecting system, helpers and Select All") {
+            let fm = FileManager.default
+            // Multi-location plain-name leftover (OldWidget in App Support + Preferences)
+            let oldWidgetDir = AppPaths.applicationSupport.appendingPathComponent("OldWidget", isDirectory: true)
+            let oldWidgetPlist = AppPaths.preferences.appendingPathComponent("OldWidget.plist")
+            // Corroborated plain-name leftover (com.ghostnote.app.plist + App Support/GhostNote)
+            let ghostPlist = AppPaths.preferences.appendingPathComponent("com.ghostnote.app.plist")
+            let ghostDir = AppPaths.applicationSupport.appendingPathComponent("GhostNote", isDirectory: true)
+            // Single uncorroborated plain-name folder (must NOT be flagged)
+            let singleRandom = AppPaths.applicationSupport.appendingPathComponent("SingleRandomTool", isDirectory: true)
+            // Protected macOS / CLI / Fettle plain names even in 2+ places (must NOT be flagged)
+            let protectedDir1 = AppPaths.applicationSupport.appendingPathComponent("Animoji", isDirectory: true)
+            let protectedDir2 = AppPaths.caches.appendingPathComponent("Animoji", isDirectory: true)
+            let cliDir1 = AppPaths.applicationSupport.appendingPathComponent("Homebrew", isDirectory: true)
+            let cliDir2 = AppPaths.logs.appendingPathComponent("Homebrew", isDirectory: true)
+            // Shared helper bundle ID in 2 places (must stay informational even in Deep scan)
+            let helperCache = AppPaths.caches.appendingPathComponent("com.orphan.helper", isDirectory: true)
+            let helperPlist = AppPaths.preferences.appendingPathComponent("com.orphan.helper.plist")
+
+            for dir in [oldWidgetDir, ghostDir, singleRandom, protectedDir1, protectedDir2, cliDir1, cliDir2, helperCache] {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                try Data("x".utf8).write(to: dir.appendingPathComponent("data.bin"))
+            }
+            for plist in [oldWidgetPlist, ghostPlist, helperPlist] {
+                let data = try PropertyListSerialization.data(fromPropertyList: ["fixture": true], format: .binary, options: 0)
+                try data.write(to: plist)
+            }
+            defer {
+                for url in [oldWidgetDir, oldWidgetPlist, ghostPlist, ghostDir, singleRandom, protectedDir1, protectedDir2, cliDir1, cliDir2, helperCache, helperPlist] {
+                    try? fm.removeItem(at: url)
+                }
+            }
+
+            func matches(_ item: ScanItem, _ target: URL) -> Bool {
+                FileSafety.canonicalPathPreservingLastComponent(item.url.path) == FileSafety.canonicalPathPreservingLastComponent(target.path)
+            }
+
+            // Standard scan must keep com.single.app informational and exclude plain-name folders.
+            let standardOpts = MaintenanceScanner.Options(deepScan: false, extraAppRoots: [paths.apps], installedBundleIDsOverride: [])
+            let standard = MaintenanceScanner.scan(options: standardOpts, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(standard.items.contains { $0.bundleID == "com.single.app" && $0.isInformational && !$0.isDeepScanCandidate }, "standard scan promoted single-location leftover")
+            try expect(!standard.items.contains { matches($0, oldWidgetDir) }, "standard scan included plain-name folder")
+
+            // Deep scan promotes single-location leftovers, multi-location plain names and corroborated plain names.
+            let deepOpts = MaintenanceScanner.Options(deepScan: true, extraAppRoots: [paths.apps], installedBundleIDsOverride: [])
+            let deep = MaintenanceScanner.scan(options: deepOpts, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(deep.items.contains { $0.bundleID == "com.single.app" && !$0.isInformational && $0.isDeepScanCandidate }, "deep scan missed single-location bundle leftover")
+            try expect(deep.items.contains { matches($0, oldWidgetDir) && $0.isDeepScanCandidate && $0.isAppData }, "deep scan missed multi-location plain-name folder")
+            try expect(deep.items.contains { matches($0, oldWidgetPlist) && $0.isDeepScanCandidate }, "deep scan missed paired plain-name plist")
+            try expect(deep.items.contains { matches($0, ghostDir) && $0.isDeepScanCandidate && $0.isAppData }, "deep scan missed corroborated plain-name folder")
+
+            // Safety invariants: single random folders, macOS/CLI names, and helpers stay protected.
+            try expect(!deep.items.contains { matches($0, singleRandom) }, "deep scan falsely flagged single uncorroborated plain folder")
+            try expect(!deep.items.contains { matches($0, protectedDir1) || matches($0, protectedDir2) }, "deep scan flagged protected macOS folder")
+            try expect(!deep.items.contains { matches($0, cliDir1) || matches($0, cliDir2) }, "deep scan flagged protected CLI folder")
+            try expect(deep.items.contains { $0.bundleID == "com.orphan.helper" && $0.isInformational && !$0.isDeepScanCandidate }, "deep scan must keep shared helpers informational")
+
+            // Build-artifact detection checks.
+            try expect(MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Users/me/Dev/ClearSpace/dist/ClearSpace.app")), "dist/ app not recognised as build artifact")
+            try expect(MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Users/me/Library/Developer/Xcode/DerivedData/Foo/Build/Products/Debug/Foo.app")), "DerivedData app not recognised as build artifact")
+            try expect(!MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Applications/ClearSpace.app")), "/Applications app falsely flagged as build artifact")
+            try expect(!MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Users/me/Downloads/ClearSpace.app")), "Downloads app falsely flagged as build artifact")
+
+            // Select All must NEVER select Deep scan candidates, while manual toggle works.
+            try MainActor.assumeIsolated {
+                let model = MaintenanceModel(settings: AppSettings(), ignoreList: IgnoreListStore(), history: HistoryStore())
+                model.deepScan = true
+                model.report = deep
+                model.selectAll(query: "")
+                let selected = model.selectedItems()
+                try expect(!selected.contains { $0.isDeepScanCandidate }, "Select All must never select Deep scan candidates")
+                if let candidate = deep.items.first(where: { $0.isDeepScanCandidate }) {
+                    model.toggle(candidate)
+                    try expect(model.selectedIDs.contains(candidate.id), "manual selection of Deep scan candidate failed")
+                } else {
+                    throw TestFailure.failed("no deep scan candidate available to toggle")
+                }
+            }
+
+            // Uninstaller leftover scan respects deepScan flag.
+            let stdLeft = UninstallerScanner.scanRemovedAppLeftovers(extraFolders: [paths.apps.path], deepScan: false, ignoreList: [], progress: { _ in }, cancelled: { false })
+            let deepLeft = UninstallerScanner.scanRemovedAppLeftovers(extraFolders: [paths.apps.path], deepScan: true, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(!stdLeft.items.contains { $0.isDeepScanCandidate }, "standard leftover scan leaked deep candidates")
+            try expect(deepLeft.items.contains { matches($0, oldWidgetDir) && $0.isDeepScanCandidate }, "deep leftover scan missed OldWidget")
+
+            return "Deep scan rules, exclusions, build-artifact filter and Select All guard verified"
+        }
     }
 }
 

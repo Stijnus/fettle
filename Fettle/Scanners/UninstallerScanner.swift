@@ -215,6 +215,7 @@ enum UninstallerScanner {
 
     static func scanRemovedAppLeftovers(
         extraFolders: [String] = [],
+        deepScan: Bool = false,
         ignoreList: [String],
         progress: @escaping @Sendable (ScanProgress) -> Void,
         cancelled: @escaping @Sendable () -> Bool
@@ -225,6 +226,7 @@ enum UninstallerScanner {
             includeAliases: false,
             includeLaunchAgents: false,
             includeBrokenPreferences: false,
+            deepScan: deepScan,
             extraAppRoots: extraRoots
         )
         let report = MaintenanceScanner.scan(
@@ -234,12 +236,15 @@ enum UninstallerScanner {
             cancelled: cancelled
         )
         var items = report.items.filter { $0.category == .leftover }
-        // Leftover scans only include confirmed groups here; uncertain items stay
-        // visible in Maintenance.
+        // Standard scan returns confirmed leftovers only; deep scan also surfaces
+        // manually reviewable candidates (shared helpers remain informational).
         items = items.filter { !$0.isInformational }
         var seen = Set<String>()
         items = items.filter { seen.insert($0.id).inserted }
         progress(ScanProgress(fraction: 0.95, message: L("Preparing…")))
-        return ScanReport(scannedAt: Date(), items: items, skipped: [], notes: [L("Removed apps leave a receipt only if they were installed by an installer. Fettle confirms a leftover only when an identifier is clearly unowned and appears in two or more standard locations.")], duration: report.duration)
+        let note = deepScan
+            ? L("Deep scan is on. Single-location leftovers and matching app-name folders are listed for manual review and are never selected automatically.")
+            : L("Removed apps leave a receipt only if they were installed by an installer. Fettle confirms a leftover only when an identifier is clearly unowned and appears in two or more standard locations.")
+        return ScanReport(scannedAt: Date(), items: items, skipped: report.skipped, notes: [note], duration: report.duration)
     }
 }

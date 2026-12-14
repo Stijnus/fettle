@@ -28,6 +28,7 @@ final class UninstallerModel: ObservableObject {
     @Published var appFolders: [String] = []
     @Published var leftoverReport: ScanReport?
     @Published var leftoverSelectedIDs: Set<String> = []
+    @Published var deepScanLeftovers = false
     @Published var isScanningLeftovers = false
     @Published var leftoverProgress: Double = 0
     @Published var leftoverPhase = ""
@@ -358,6 +359,15 @@ final class UninstallerModel: ObservableObject {
 
     // MARK: Leftovers
 
+    func setDeepScanLeftovers(_ enabled: Bool) {
+        guard deepScanLeftovers != enabled else { return }
+        deepScanLeftovers = enabled
+        leftoverSelectedIDs = []
+        if leftoverReport != nil {
+            startLeftoverScan()
+        }
+    }
+
     func startLeftoverScan() {
         leftoverTask?.cancel()
         leftoverTask = Task {
@@ -366,6 +376,7 @@ final class UninstallerModel: ObservableObject {
             leftoverPhase = L("Preparing…")
             let ignore = ignoreList.paths
             let extra = appFolders
+            let deep = deepScanLeftovers
             leftoverCancelFlag.cancel()
             let flag = CancelFlag()
             leftoverCancelFlag = flag
@@ -377,7 +388,7 @@ final class UninstallerModel: ObservableObject {
                 }
             }
             let report = await Task.detached(priority: .userInitiated) {
-                UninstallerScanner.scanRemovedAppLeftovers(extraFolders: extra, ignoreList: ignore, progress: { relay.send($0) }, cancelled: { flag.isCancelled })
+                UninstallerScanner.scanRemovedAppLeftovers(extraFolders: extra, deepScan: deep, ignoreList: ignore, progress: { relay.send($0) }, cancelled: { flag.isCancelled })
             }.value
             guard flag === leftoverCancelFlag else { return }
             guard !flag.isCancelled else {
@@ -399,9 +410,13 @@ final class UninstallerModel: ObservableObject {
             toast(L("Select at least one item first."))
             return
         }
+        let includesDeep = chosen.contains { $0.isDeepScanCandidate }
+        let message = includesDeep
+            ? L("Selected items, including Deep scan candidates, will be moved to the Trash so you can put them back if an app still needs them.")
+            : L("These items will be moved to the Trash. You can restore them from the Trash until you empty it.")
         confirmation = ConfirmationRequest(
             title: L("Move %d items to the Trash?", chosen.count),
-            message: L("These items will be moved to the Trash. You can restore them from the Trash until you empty it."),
+            message: message,
             actionLabelKey: "Move to Trash",
             isPermanent: false,
             itemCount: chosen.count,

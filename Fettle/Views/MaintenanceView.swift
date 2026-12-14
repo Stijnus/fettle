@@ -8,7 +8,8 @@ struct MaintenanceView: View {
     @State private var showSkipped = false
 
     private var visible: [ScanItem] { model.filteredItems(query: app.searchText) }
-    private var actionable: [ScanItem] { visible.filter { !$0.isInformational } }
+    private var actionable: [ScanItem] { visible.filter { !$0.isInformational && !$0.isDeepScanCandidate } }
+    private var deepCandidates: [ScanItem] { visible.filter { $0.isDeepScanCandidate && !$0.isInformational } }
     private var informational: [ScanItem] { visible.filter { $0.isInformational } }
 
     var body: some View {
@@ -18,6 +19,15 @@ struct MaintenanceView: View {
                 title: L("Maintenance"),
                 message: L("Fettle checks broken aliases, damaged preferences, invalid personal startup agents and leftovers from uninstalled apps. Uncertain items stay informational.")
             ) {
+                Toggle(L("Deep scan"), isOn: Binding(
+                    get: { model.deepScan },
+                    set: { model.setDeepScan($0) }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(model.isScanning)
+                .help(L("Include single-location leftovers and matching app-name folders for manual review."))
+
                 Button {
                     model.startScan()
                 } label: {
@@ -47,19 +57,31 @@ struct MaintenanceView: View {
                 stats
                     .padding(.horizontal, 24)
                     .padding(.bottom, 10)
-                InfoNote(
-                    icon: "shield.lefthalf.filled",
-                    title: L("Repair covers your broken aliases, damaged preferences, invalid personal LaunchAgents and confirmed leftovers."),
-                    message: L("System files, live preferences and security settings are never changed.")
-                )
-                .padding(.horizontal, 24)
-                .padding(.bottom, 6)
+                if model.deepScan {
+                    BannerView(
+                        icon: "doc.text.magnifyingglass",
+                        title: L("Deep scan is on"),
+                        message: L("Deep scan lists single-location leftovers and matching app-name folders for manual review. Select All never selects them, and removed items always move to the Trash."),
+                        tint: Palette.amber
+                    )
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 6)
+                } else {
+                    InfoNote(
+                        icon: "shield.lefthalf.filled",
+                        title: L("Repair covers your broken aliases, damaged preferences, invalid personal LaunchAgents and confirmed leftovers."),
+                        message: L("System files, live preferences and security settings are never changed.")
+                    )
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 6)
+                }
                 HStack(spacing: 8) {
                     Spacer()
                     Button { showSkipped = true } label: { Label(L("Skipped") + " \(model.skipped.count)", systemImage: "minus.circle") }
                         .buttonStyle(.borderless).controlSize(.small)
                     Button { model.selectAll(query: app.searchText) } label: { Label(L("Select All"), systemImage: "checkmark.circle") }
                         .buttonStyle(.bordered).controlSize(.small)
+                        .disabled(actionable.isEmpty)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 6)
@@ -102,17 +124,21 @@ struct MaintenanceView: View {
     }
 
     private var stats: some View {
-        SummaryCard(
+        var facts: [SummaryFact] = [
+            SummaryFact(icon: "link.badge.plus", label: L("Broken aliases"), value: "\(model.brokenAliases.count)", tint: Palette.amber, help: L("User-owned links only")),
+            SummaryFact(icon: "bolt.slash", label: L("Invalid startup agents"), value: "\(model.invalidAgents.count)", tint: Palette.coral, help: L("Personal LaunchAgents")),
+            SummaryFact(icon: "doc.badge.gearshape", label: L("Broken preferences"), value: "\(model.brokenPreferences.count)", tint: Palette.blue),
+            SummaryFact(icon: "questionmark.folder", label: L("Confirmed leftovers"), value: "\(model.leftovers.count)", tint: Palette.violet),
+        ]
+        if model.deepScan {
+            facts.append(SummaryFact(icon: "doc.text.magnifyingglass", label: L("Deep scan"), value: "\(model.deepCandidates.count)", tint: Palette.amber, help: L("Review manually")))
+        }
+        facts.append(SummaryFact(icon: "info.circle", label: L("Uncertain items"), value: "\(model.uncertain.count)", tint: .secondary, help: L("Kept informational")))
+        return SummaryCard(
             label: L("Findings"),
             value: "\(model.findingCount)",
             caption: Fmt.bytes(model.estimatedBytes),
-            facts: [
-                SummaryFact(icon: "link.badge.plus", label: L("Broken aliases"), value: "\(model.brokenAliases.count)", tint: Palette.amber, help: L("User-owned links only")),
-                SummaryFact(icon: "bolt.slash", label: L("Invalid startup agents"), value: "\(model.invalidAgents.count)", tint: Palette.coral, help: L("Personal LaunchAgents")),
-                SummaryFact(icon: "doc.badge.gearshape", label: L("Broken preferences"), value: "\(model.brokenPreferences.count)", tint: Palette.blue),
-                SummaryFact(icon: "questionmark.folder", label: L("Confirmed leftovers"), value: "\(model.leftovers.count)", tint: Palette.violet),
-                SummaryFact(icon: "info.circle", label: L("Uncertain items"), value: "\(model.uncertain.count)", tint: .secondary, help: L("Kept informational"))
-            ]
+            facts: facts
         )
     }
 
@@ -127,6 +153,18 @@ struct MaintenanceView: View {
                     listHeader(L("Findings"), count: actionable.count, size: actionable.reduce(0) { $0 + $1.size }, tint: Palette.accent)
                 }
             }
+            if !deepCandidates.isEmpty {
+                Section {
+                    ForEach(deepCandidates) { item in
+                        row(item)
+                    }
+                } header: {
+                    listHeader(L("Deep scan candidates"), count: deepCandidates.count, size: deepCandidates.reduce(0) { $0 + $1.size }, tint: Palette.amber)
+                } footer: {
+                    Text(L("Deep scan candidates are never selected automatically. Review each path before moving it to the Trash."))
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+            }
             if !informational.isEmpty {
                 Section {
                     ForEach(informational) { item in
@@ -135,7 +173,9 @@ struct MaintenanceView: View {
                 } header: {
                     listHeader(L("Informational"), count: informational.count, size: informational.reduce(0) { $0 + $1.size }, tint: .secondary)
                 } footer: {
-                    Text(L("Uncertain items are never repaired by Fettle. They are shown so you can inspect them."))
+                    Text(model.deepScan
+                         ? L("Shared helpers and unmounted links stay informational so Fettle never removes active infrastructure.")
+                         : L("Uncertain items are never repaired automatically. Turn on Deep scan to review single-location leftovers and matching app-name folders."))
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }

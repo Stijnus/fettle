@@ -564,6 +564,7 @@ struct ScanItemRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if item.isAppData { Pill(text: L("App data"), tint: Palette.coral) }
+                    if item.isDeepScanCandidate { Pill(text: L("Deep scan"), icon: "doc.text.magnifyingglass", tint: Palette.amber) }
                     if item.isRunningApp { Pill(text: L("Running"), tint: Palette.amber) }
                     if item.isProtected && !item.isRunningApp { Pill(text: L("Protected"), tint: Palette.coral) }
                     if item.isInformational { Pill(text: L("Information only"), icon: "info.circle", tint: .secondary) }

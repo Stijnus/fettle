@@ -448,15 +448,33 @@ struct LeftoversSheet: View {
     @EnvironmentObject private var app: AppModel
     @State private var detailItem: ScanItem?
 
+    private var confirmedItems: [ScanItem] {
+        (model.leftoverReport?.items ?? []).filter { !$0.isDeepScanCandidate }
+    }
+
+    private var deepItems: [ScanItem] {
+        (model.leftoverReport?.items ?? []).filter { $0.isDeepScanCandidate }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L("Leftovers from removed apps")).font(.system(size: 20, weight: .bold, design: .rounded))
-                    Text(L("Removed apps leave a receipt only if they were installed by an installer. Fettle confirms a leftover only when an identifier is clearly unowned and appears in two or more standard locations."))
+                    Text(model.deepScanLeftovers
+                         ? L("Deep scan lists single-location leftovers and matching app-name folders for manual review. Select All never selects them, and removed items always move to the Trash.")
+                         : L("Removed apps leave a receipt only if they were installed by an installer. Fettle confirms a leftover only when an identifier is clearly unowned and appears in two or more standard locations."))
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
+                Toggle(L("Deep scan"), isOn: Binding(
+                    get: { model.deepScanLeftovers },
+                    set: { model.setDeepScanLeftovers($0) }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(model.isScanningLeftovers)
+                .help(L("Include single-location leftovers and matching app-name folders for manual review."))
                 Button(L("Close")) { dismiss() }.buttonStyle(.borderless)
             }
             .padding(20)
@@ -468,24 +486,31 @@ struct LeftoversSheet: View {
                 .padding(20)
             } else if let report = model.leftoverReport {
                 if report.items.isEmpty {
-                    EmptyStateView(icon: "checkmark.seal", title: L("No confirmed leftovers were found."), message: L("Uncertain items stay visible in Maintenance."))
+                    EmptyStateView(
+                        icon: "checkmark.seal",
+                        title: model.deepScanLeftovers ? L("No leftovers were found.") : L("No confirmed leftovers were found."),
+                        message: model.deepScanLeftovers
+                            ? L("Shared helpers and unmounted links stay informational so Fettle never removes active infrastructure.")
+                            : L("Turn on Deep scan to also review single-location leftovers and matching app-name folders.")
+                    )
                 } else {
                     List(selection: $model.leftoverSelectedIDs) {
-                        ForEach(report.items) { item in
-                            ScanItemRow(
-                                item: item,
-                                selected: model.leftoverSelectedIDs.contains(item.id),
-                                selectable: true,
-                                showLocation: true,
-                                onToggle: {
-                                    if model.leftoverSelectedIDs.contains(item.id) { model.leftoverSelectedIDs.remove(item.id) } else { model.leftoverSelectedIDs.insert(item.id) }
-                                },
-                                onReveal: { FileSafety.revealInFinder(item.url) },
-                                onInfo: { detailItem = item },
-                                onIgnore: { app.ignore(item) }
-                            )
-                            .tag(item.id)
-                            .listRowBackground(Color.clear)
+                        if !confirmedItems.isEmpty {
+                            Section {
+                                ForEach(confirmedItems) { item in leftoverRow(item) }
+                            } header: {
+                                Text(L("Confirmed leftovers")).font(.system(size: 11.5, weight: .semibold)).textCase(nil)
+                            }
+                        }
+                        if !deepItems.isEmpty {
+                            Section {
+                                ForEach(deepItems) { item in leftoverRow(item) }
+                            } header: {
+                                Text(L("Deep scan candidates")).font(.system(size: 11.5, weight: .semibold)).textCase(nil)
+                            } footer: {
+                                Text(L("Deep scan candidates are never selected automatically. Review each path before moving it to the Trash."))
+                                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .listStyle(.inset)
@@ -518,5 +543,22 @@ struct LeftoversSheet: View {
         .task {
             if model.leftoverReport == nil && !model.isScanningLeftovers { model.startLeftoverScan() }
         }
+    }
+
+    private func leftoverRow(_ item: ScanItem) -> some View {
+        ScanItemRow(
+            item: item,
+            selected: model.leftoverSelectedIDs.contains(item.id),
+            selectable: true,
+            showLocation: true,
+            onToggle: {
+                if model.leftoverSelectedIDs.contains(item.id) { model.leftoverSelectedIDs.remove(item.id) } else { model.leftoverSelectedIDs.insert(item.id) }
+            },
+            onReveal: { FileSafety.revealInFinder(item.url) },
+            onInfo: { detailItem = item },
+            onIgnore: { app.ignore(item) }
+        )
+        .tag(item.id)
+        .listRowBackground(Color.clear)
     }
 }

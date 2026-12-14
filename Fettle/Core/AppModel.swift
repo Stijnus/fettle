@@ -347,7 +347,7 @@ final class AppModel: ObservableObject {
 
     var estimatedRemovableCount: Int {
         disk.items.filter { !$0.isInformational && !$0.isProtected && $0.category != .trash }.count
-            + maintenance.items.filter { !$0.isInformational && !$0.isProtected }.count
+            + maintenance.items.filter { !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate }.count
             + privacy.items.filter { !$0.isInformational && !$0.isProtected && $0.category != .recentItems }.count
     }
 

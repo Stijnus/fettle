@@ -56,7 +56,7 @@ class BaseScanModel: ObservableObject {
     var skipped: [SkippedItem] { report?.skipped ?? [] }
 
     var estimatedBytes: Int64 {
-        items.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected }
+        items.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected && !$0.isDeepScanCandidate }
             .reduce(0) { $0 + $1.size }
     }
 
@@ -147,7 +147,7 @@ class BaseScanModel: ObservableObject {
     }
 
     func selectAll(query: String) {
-        let ids = filteredItems(query: query).filter { isSelectable($0) }.map { $0.id }
+        let ids = filteredItems(query: query).filter { isSelectable($0) && !$0.isDeepScanCandidate }.map { $0.id }
         selectedIDs = Set(ids)
     }
 
@@ -401,16 +401,31 @@ final class DiskCleanupModel: BaseScanModel {
 // MARK: - Maintenance
 
 final class MaintenanceModel: BaseScanModel {
+    @Published var deepScan = false
+
     override init(module: ModuleID = .maintenance, settings: AppSettings, ignoreList: IgnoreListStore, history: HistoryStore) {
         super.init(module: module, settings: settings, ignoreList: ignoreList, history: history)
         defaultActionScope = .maintenance
     }
 
+    func setDeepScan(_ enabled: Bool) {
+        guard deepScan != enabled else { return }
+        deepScan = enabled
+        selectedIDs = []
+        if report != nil {
+            startScan()
+        }
+    }
+
     override func makeScanClosure() -> ScanClosure {
         let apps = settings.extraAppFolders
+        let deep = deepScan
         return { ignore, progress, cancelled in
             MaintenanceScanner.scan(
-                options: MaintenanceScanner.Options(extraAppRoots: apps.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }),
+                options: MaintenanceScanner.Options(
+                    deepScan: deep,
+                    extraAppRoots: apps.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+                ),
                 ignoreList: ignore,
                 progress: progress,
                 cancelled: cancelled
@@ -424,19 +439,24 @@ final class MaintenanceModel: BaseScanModel {
             toast(L("Nothing selected. Tick the findings you want to repair."))
             return
         }
+        let includesDeep = chosen.contains { $0.isDeepScanCandidate }
+        let message = includesDeep
+            ? L("Selected items, including Deep scan candidates, will be moved to the Trash so you can put them back if an app still needs them.")
+            : L("Repaired items are moved to the Trash, so you can put them back. System and live app data are never included.")
         presentTrashConfirmation(
             items: chosen,
             title: L("Repair %d findings?", chosen.count),
-            message: L("Repaired items are moved to the Trash, so you can put them back. System and live app data are never included."),
+            message: message,
             label: "Repair selected…"
         )
     }
 
-    var findingCount: Int { items.filter { !$0.isInformational }.count }
+    var findingCount: Int { items.filter { !$0.isInformational && !$0.isDeepScanCandidate }.count }
     var brokenPreferences: [ScanItem] { items.filter { $0.category == .brokenPreference && !$0.isInformational } }
     var brokenAliases: [ScanItem] { items.filter { $0.category == .brokenAlias } }
     var invalidAgents: [ScanItem] { items.filter { $0.category == .invalidLaunchAgent && !$0.isInformational } }
-    var leftovers: [ScanItem] { items.filter { $0.category == .leftover && !$0.isInformational } }
+    var leftovers: [ScanItem] { items.filter { $0.category == .leftover && !$0.isInformational && !$0.isDeepScanCandidate } }
+    var deepCandidates: [ScanItem] { items.filter { $0.isDeepScanCandidate && !$0.isInformational } }
     var uncertain: [ScanItem] { items.filter { $0.isInformational } }
 }
 
