@@ -75,13 +75,15 @@ actor HealthSampler {
 
         var stats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
         let result = withUnsafeMutablePointer(to: &stats) { pointer in
             pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, rebound, &count)
+                host_statistics64(host, HOST_VM_INFO64, rebound, &count)
             }
         }
         var pageSize: vm_size_t = 0
-        host_page_size(mach_host_self(), &pageSize)
+        host_page_size(host, &pageSize)
         let page = UInt64(pageSize)
 
         if result == KERN_SUCCESS {
@@ -110,10 +112,14 @@ actor HealthSampler {
             else if reading.totalBytes > 0 { reading.pressure = .normal }
         }
 
-        if let swap = Self.sysctlString("vm.swapusage") {
-            let values = Self.parseSwap(swap)
-            reading.swapTotalBytes = values.total
-            reading.swapUsedBytes = values.used
+        var swapUsage = xsw_usage()
+        var swapSize = MemoryLayout<xsw_usage>.size
+        let swapResult = withUnsafeMutablePointer(to: &swapUsage) { pointer in
+            sysctlbyname("vm.swapusage", pointer, &swapSize, nil, 0)
+        }
+        if swapResult == 0, swapSize == MemoryLayout<xsw_usage>.size {
+            reading.swapTotalBytes = swapUsage.xsu_total
+            reading.swapUsedBytes = swapUsage.xsu_used
         }
         return reading
     }
@@ -157,7 +163,9 @@ actor HealthSampler {
         var cpuCount: natural_t = 0
         var info: processor_info_array_t?
         var infoCount: mach_msg_type_number_t = 0
-        let result = host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &cpuCount, &info, &infoCount)
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
+        let result = host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &cpuCount, &info, &infoCount)
         guard result == KERN_SUCCESS, let info else { return reading }
 
         let stride = Int(CPU_STATE_MAX)
@@ -206,13 +214,21 @@ actor HealthSampler {
 
     // MARK: - Processes
 
+    private static let machTimebaseScale: Double = {
+        var info = mach_timebase_info_data_t()
+        if mach_timebase_info(&info) == KERN_SUCCESS, info.denom > 0 {
+            return Double(info.numer) / Double(info.denom)
+        }
+        return 1.0
+    }()
+
     private func readProcesses(now: Date) -> [ProcessReading] {
         let maxPIDs = 8192
         var pids = [pid_t](repeating: 0, count: maxPIDs)
-        let byteCount = pids.withUnsafeMutableBufferPointer { buffer in
+        let returnedCount = pids.withUnsafeMutableBufferPointer { buffer in
             proc_listallpids(buffer.baseAddress, Int32(buffer.count * MemoryLayout<pid_t>.stride))
         }
-        let pidCount = max(0, Int(byteCount) / MemoryLayout<pid_t>.stride)
+        let pidCount = min(max(0, Int(returnedCount)), pids.count)
         let myPID = getpid()
         let myUID = getuid()
         let elapsed = previousProcessTime.map { max(0.2, now.timeIntervalSince($0)) } ?? 0
@@ -261,7 +277,8 @@ actor HealthSampler {
             var cpuPercent: Double = 0
             if elapsed > 0, let previous = previousProcessCPU[pid] {
                 let delta = totalCPU >= previous ? totalCPU - previous : 0
-                cpuPercent = (Double(delta) / 1_000_000_000.0) / elapsed * 100
+                let deltaNanoseconds = Double(delta) * Self.machTimebaseScale
+                cpuPercent = (deltaNanoseconds / 1_000_000_000.0) / elapsed * 100
             }
 
             let start = Date(timeIntervalSince1970: TimeInterval(bsd.pbi_start_tvsec) + TimeInterval(bsd.pbi_start_tvusec) / 1_000_000)
@@ -787,9 +804,9 @@ actor HealthSampler {
 
     nonisolated static func sysctlInt32(_ name: String) -> Int32? {
         var size = 0
-        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size == MemoryLayout<Int32>.size else { return nil }
         var value: Int32 = 0
-        var actual = size
+        var actual = MemoryLayout<Int32>.size
         let result = withUnsafeMutablePointer(to: &value) { pointer in
             sysctlbyname(name, pointer, &actual, nil, 0)
         }
@@ -799,7 +816,7 @@ actor HealthSampler {
     nonisolated static func sysctlString(_ name: String) -> String? {
         var size = 0
         guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
-        var buffer = [CChar](repeating: 0, count: size)
+        var buffer = [CChar](repeating: 0, count: size + 1)
         var actual = size
         let result = buffer.withUnsafeMutableBufferPointer { pointer in
             sysctlbyname(name, pointer.baseAddress, &actual, nil, 0)

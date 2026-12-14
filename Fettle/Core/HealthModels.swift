@@ -385,7 +385,7 @@ enum HealthAlertKind: String, Codable, CaseIterable, Sendable {
 }
 
 struct HealthAlert: Identifiable, Hashable, Sendable {
-    var id: String { kind.rawValue }
+    var id: String { "\(kind.rawValue)|\(title)" }
     var kind: HealthAlertKind
     var severity: HealthSeverity
     var title: String

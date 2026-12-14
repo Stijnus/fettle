@@ -46,7 +46,8 @@ final class UninstallerModel: ObservableObject {
         self.appFolders = settings.extraAppFolders
     }
 
-    var runningApps: [AppRecord] { apps.filter { $0.isRunning } }
+    var runningApps: [AppRecord] { apps.filter { $0.isRunning && isSelectable($0) } }
+    var selectedRunningApps: [AppRecord] { selectedApps.filter { $0.isRunning && isSelectable($0) } }
     var selectedApps: [AppRecord] { apps.filter { selectedAppIDs.contains($0.id) } }
     var selectedBytes: Int64 { selectedApps.reduce(0) { $0 + $1.size } }
     var availableApps: [AppRecord] { apps.filter { !$0.isSystem && $0.accessError == nil } }
@@ -123,10 +124,13 @@ final class UninstallerModel: ObservableObject {
         reviewApps = chosen
         reviewAppIDs = Set(chosen.map { $0.id })
         var associations: [ScanItem] = []
+        var seenAssocIDs = Set<String>()
         var preSelected = Set<String>()
         for app in chosen {
             for item in app.associations {
-                associations.append(item)
+                if seenAssocIDs.insert(item.id).inserted {
+                    associations.append(item)
+                }
                 if !item.isAppData { preSelected.insert(item.id) }
             }
         }
@@ -136,7 +140,17 @@ final class UninstallerModel: ObservableObject {
     }
 
     func toggleReviewApp(_ app: AppRecord) {
-        if reviewAppIDs.contains(app.id) { reviewAppIDs.remove(app.id) } else { reviewAppIDs.insert(app.id) }
+        if reviewAppIDs.contains(app.id) {
+            reviewAppIDs.remove(app.id)
+            let remainingBundleIDs = Set(reviewApps.filter { reviewAppIDs.contains($0.id) }.map(\.bundleID))
+            if !remainingBundleIDs.contains(app.bundleID) {
+                for item in reviewAssociations where item.bundleID == app.bundleID {
+                    reviewAssociationIDs.remove(item.id)
+                }
+            }
+        } else {
+            reviewAppIDs.insert(app.id)
+        }
     }
 
     func toggleReviewAssociation(_ item: ScanItem) {
@@ -144,7 +158,10 @@ final class UninstallerModel: ObservableObject {
     }
 
     func selectAllAssociations(includeData: Bool) {
-        reviewAssociationIDs = Set(reviewAssociations.filter { includeData || !$0.isAppData }.map { $0.id })
+        let activeBundleIDs = Set(reviewApps.filter { reviewAppIDs.contains($0.id) }.map(\.bundleID))
+        reviewAssociationIDs = Set(reviewAssociations.filter { item in
+            (includeData || !item.isAppData) && (item.bundleID.map { activeBundleIDs.contains($0) } ?? true)
+        }.map { $0.id })
     }
 
     func requestRemoval() {
@@ -153,11 +170,15 @@ final class UninstallerModel: ObservableObject {
             toast(L("Select the app and the associated items you want to remove."))
             return
         }
-        var items: [ScanItem] = []
+        let chosenBundleIDs = Set(chosenApps.map(\.bundleID))
+        var appItems: [ScanItem] = []
         for app in chosenApps {
-            if let item = appItem(app) { items.append(item) }
+            if let item = appItem(app) { appItems.append(item) }
         }
-        items += reviewAssociations.filter { reviewAssociationIDs.contains($0.id) }
+        let assocItems = reviewAssociations.filter { item in
+            reviewAssociationIDs.contains(item.id) && (item.bundleID.map { chosenBundleIDs.contains($0) } ?? false)
+        }
+        let items = appItems + assocItems
         let bytes = items.reduce(0) { $0 + $1.size }
         let running = chosenApps.filter { $0.isRunning }
         var message = L("The apps and the items you selected will be moved to the Trash. Shared containers and files that do not exactly match an app's bundle identifier are left in place.")
@@ -165,7 +186,7 @@ final class UninstallerModel: ObservableObject {
             message += "\n\n" + L("This app is still running. Quit it and rescan before removing it.")
         }
         confirmation = ConfirmationRequest(
-            title: L("Remove %d apps and %d associated items?", chosenApps.count, items.count - chosenApps.count),
+            title: L("Remove %d apps and %d associated items?", appItems.count, assocItems.count),
             message: message,
             actionLabelKey: "Remove",
             isPermanent: false,
@@ -228,6 +249,7 @@ final class UninstallerModel: ObservableObject {
             self.outcome = outcome
             let succeeded = Set(outcome.results.filter { $0.success }.map { $0.path })
             self.apps.removeAll { app in succeeded.contains(app.bundleURL.path) }
+            self.selectedAppIDs.formIntersection(Set(self.apps.map(\.id)))
             for index in self.apps.indices {
                 self.apps[index].associations.removeAll { succeeded.contains($0.path) }
             }
@@ -237,7 +259,9 @@ final class UninstallerModel: ObservableObject {
             self.reviewAssociationIDs = self.reviewAssociationIDs.filter { id in self.reviewAssociations.contains(where: { $0.id == id }) }
             if self.reviewApps.isEmpty { self.showReview = false }
             self.history.record(module: .uninstaller, actionKey: "Remove apps", outcome: outcome)
-            SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
+            if outcome.successCount > 0 {
+                SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
+            }
             if outcome.failureCount > 0 { self.toast(L("Some items could not be removed")) }
         }
     }
@@ -245,6 +269,20 @@ final class UninstallerModel: ObservableObject {
     func selectAllApps(_ apps: [AppRecord]? = nil) {
         let pool = apps ?? availableApps
         selectedAppIDs = Set(pool.filter { isSelectable($0) }.map { $0.id })
+    }
+
+    func selectAllApps(query: String) {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else {
+            selectAllApps()
+            return
+        }
+        let matching = availableApps.filter {
+            $0.name.localizedCaseInsensitiveContains(q)
+                || $0.bundleID.localizedCaseInsensitiveContains(q)
+                || $0.bundleURL.path.localizedCaseInsensitiveContains(q)
+        }
+        selectedAppIDs = Set(matching.map(\.id))
     }
 
     func cancelLeftoverScan() {
@@ -256,12 +294,15 @@ final class UninstallerModel: ObservableObject {
     }
 
     func quitApp(_ app: AppRecord) {
+        guard isSelectable(app) else { return }
         _ = SystemActions.quit(bundleID: app.bundleID)
         toast(L("Quit App"))
     }
 
     func quitRunningApps() {
-        for app in runningApps { _ = SystemActions.quit(bundleID: app.bundleID) }
+        let targets = selectedRunningApps
+        guard !targets.isEmpty else { return }
+        for app in targets { _ = SystemActions.quit(bundleID: app.bundleID) }
         Task {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             startScan()
@@ -298,17 +339,19 @@ final class UninstallerModel: ObservableObject {
             leftoverProgress = 0
             leftoverPhase = L("Preparing…")
             let ignore = ignoreList.paths
+            let extra = appFolders
             leftoverCancelFlag.cancel()
             let flag = CancelFlag()
             leftoverCancelFlag = flag
             let relay = ScanProgressRelay { update in
                 Task { @MainActor in
+                    guard self.leftoverCancelFlag === flag, !flag.isCancelled, self.isScanningLeftovers else { return }
                     self.leftoverProgress = update.fraction
                     self.leftoverPhase = update.message
                 }
             }
             let report = await Task.detached(priority: .userInitiated) {
-                UninstallerScanner.scanRemovedAppLeftovers(ignoreList: ignore, progress: { relay.send($0) }, cancelled: { flag.isCancelled })
+                UninstallerScanner.scanRemovedAppLeftovers(extraFolders: extra, ignoreList: ignore, progress: { relay.send($0) }, cancelled: { flag.isCancelled })
             }.value
             guard flag === leftoverCancelFlag else { return }
             guard !flag.isCancelled else {
@@ -344,8 +387,9 @@ final class UninstallerModel: ObservableObject {
 
     func performLeftoverRemoval(_ request: ConfirmationRequest) {
         confirmation = nil
+        isWorking = true
         let ignore = ignoreList.paths
-        let roots = UninstallerScanner.roots(extraFolders: [])
+        let roots = UninstallerScanner.roots(extraFolders: appFolders)
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
                 FileSafety.moveToTrash(request.items, scope: .maintenance, extraRoots: roots, ignoreList: ignore)
@@ -359,7 +403,10 @@ final class UninstallerModel: ObservableObject {
             }
             self.leftoverSelectedIDs = []
             self.history.record(module: .uninstaller, actionKey: "Leftovers from removed apps", outcome: outcome)
-            SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
+            if outcome.successCount > 0 {
+                SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
+            }
+            if outcome.failureCount > 0 { self.toast(L("Some items could not be removed")) }
         }
     }
 

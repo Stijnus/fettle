@@ -119,7 +119,7 @@ struct DiskCleanupView: View {
         }
         .onAppear {
             model.refreshDrives()
-            if model.report == nil && model.minimumSizeMB != Int64(app.settings.largeFileThresholdMB) {
+            if model.mode != .largeFiles && model.minimumSizeMB != Int64(app.settings.largeFileThresholdMB) {
                 model.minimumSizeMB = Int64(app.settings.largeFileThresholdMB)
             }
         }
@@ -134,7 +134,7 @@ struct DiskCleanupView: View {
                 : L("Fettle looks at caches, logs, crash reports and temporary files for your account. Backups, app resources and personal documents stay out.")
         ) {
             Button {
-                if model.mode == .cleanup { model.startScan() } else { model.switchToCleanup() }
+                model.startScan()
             } label: {
                 Label(model.report == nil ? L("Scan") : L("Scan Again"), systemImage: "sparkle.magnifyingglass")
             }
@@ -321,8 +321,9 @@ struct DiskCleanupView: View {
         panel.prompt = L("Choose Folder…")
         panel.message = L("Choose a folder to look for large files. Nothing is selected automatically.")
         if panel.runModal() == .OK, let url = panel.url {
-            app.settings.largeFileThresholdMB = Int(model.minimumSizeMB)
-            model.startLargeFileScan(root: url, minimumMB: model.minimumSizeMB)
+            let threshold = Int64(app.settings.largeFileThresholdMB)
+            model.minimumSizeMB = threshold
+            model.startLargeFileScan(root: url, minimumMB: threshold)
         }
     }
 }

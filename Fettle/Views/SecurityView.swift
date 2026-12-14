@@ -68,6 +68,7 @@ struct SecurityView: View {
         .background(Palette.background(scheme))
         .task {
             if model.snapshot == nil { await model.refresh() }
+            guard !Task.isCancelled else { return }
             model.startLive()
         }
         .onDisappear { model.stopLive() }

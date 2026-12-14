@@ -141,7 +141,7 @@ struct UpdaterView: View {
             }
         }
         .sheet(isPresented: $model.showReview) {
-            UpdaterReviewSheet(model: model, detail: $detail, onClose: { model.showReview = false })
+            UpdaterReviewSheet(model: model, onClose: { model.showReview = false })
                 .environmentObject(app)
         }
         .sheet(item: $model.outcome) { outcome in
@@ -204,7 +204,7 @@ struct UpdaterView: View {
                         }
                     }
                     .card(padding: 10, radius: 14)
-                } else if model.lastScan != nil && !model.isScanning {
+                } else if query.isEmpty && model.lastScan != nil && !model.isScanning {
                     HStack(spacing: 10) {
                         Image(systemName: "checkmark.seal.fill").foregroundStyle(Palette.green)
                         VStack(alignment: .leading, spacing: 2) {
@@ -460,9 +460,9 @@ struct UpdaterRow: View {
 
 struct UpdaterReviewSheet: View {
     @ObservedObject var model: UpdaterModel
-    @Binding var detail: AppUpdateRecord?
     var onClose: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @State private var detail: AppUpdateRecord?
 
     private var chosen: [AppUpdateRecord] {
         model.reviewRecords.filter { model.reviewIDs.contains($0.id) }

@@ -92,7 +92,7 @@ final class UpdaterModel: ObservableObject {
         let ignore = ignoreList.paths
         let relay = ScanProgressRelay { update in
             Task { @MainActor in
-                guard !flag.isCancelled else { return }
+                guard self.cancelFlag === flag, !flag.isCancelled, self.isScanning else { return }
                 self.progress = max(0.01, min(0.99, update.fraction))
                 self.phase = update.message
             }
@@ -164,6 +164,21 @@ final class UpdaterModel: ObservableObject {
     func selectAll(_ records: [AppUpdateRecord]? = nil) {
         let pool = records ?? availableRecords
         selectedIDs = Set(pool.filter { $0.status == .available }.map { $0.id })
+    }
+
+    func selectAll(query: String) {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else {
+            selectAll()
+            return
+        }
+        let matching = availableRecords.filter {
+            $0.appName.localizedCaseInsensitiveContains(q)
+                || $0.bundleID.localizedCaseInsensitiveContains(q)
+                || $0.currentVersion.localizedCaseInsensitiveContains(q)
+                || ($0.latestVersion?.localizedCaseInsensitiveContains(q) ?? false)
+        }
+        selectedIDs = Set(matching.map(\.id))
     }
 
     func deselectAll() {

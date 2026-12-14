@@ -73,15 +73,16 @@ struct UninstallerView: View {
                 stats
                     .padding(.horizontal, 24)
                     .padding(.bottom, 10)
-                if !model.runningApps.isEmpty {
+                if !model.selectedRunningApps.isEmpty {
+                    let targets = model.selectedRunningApps
                     BannerView(
                         icon: "exclamationmark.triangle.fill",
                         title: L("Running apps"),
-                        message: model.runningApps.count == 1
-                            ? L("%@ is running. Quit it before removing its files, or the removal will be skipped.", model.runningApps[0].name)
-                            : L("%@ are running. Quit them before removing their files, or the removal will be skipped.", Fmt.list(model.runningApps.map(\.name))),
+                        message: targets.count == 1
+                            ? L("%@ is running. Quit it before removing its files, or the removal will be skipped.", targets[0].name)
+                            : L("%@ are running. Quit them before removing their files, or the removal will be skipped.", Fmt.list(targets.map(\.name))),
                         tint: Palette.amber,
-                        actionTitle: model.runningApps.count == 1 ? L("Quit App") : L("Quit %d Apps", model.runningApps.count),
+                        actionTitle: targets.count == 1 ? L("Quit App") : L("Quit %d Apps", targets.count),
                         action: { model.quitRunningApps() }
                     )
                     .padding(.horizontal, 24)
@@ -108,7 +109,7 @@ struct UninstallerView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !model.apps.isEmpty {
                 SelectionBar(
-                    count: model.selectedAppIDs.count,
+                    count: model.selectedApps.count,
                     bytes: model.selectedBytes,
                     primaryTitle: L("Review…"),
                     primaryIcon: "checklist",
@@ -121,7 +122,7 @@ struct UninstallerView: View {
             }
         }
         .sheet(isPresented: $model.showReview) {
-            UninstallerReviewSheet(model: model, detailItem: $detailItem, onClose: { model.showReview = false })
+            UninstallerReviewSheet(model: model, onClose: { model.showReview = false })
                 .environmentObject(app)
         }
         .sheet(item: $model.confirmation) { request in
@@ -163,9 +164,9 @@ struct UninstallerView: View {
             ]
         ) {
             SelectionSummary(count: model.selectedApps.count, bytes: model.selectedBytes) {
-                let selectable = visibleApps.filter { model.isSelectable($0) }
-                if !selectable.isEmpty && model.selectedAppIDs.count == selectable.count {
-                    model.selectedAppIDs.removeAll()
+                let selectableIDs = Set(visibleApps.filter { model.isSelectable($0) }.map(\.id))
+                if !selectableIDs.isEmpty && selectableIDs.isSubset(of: model.selectedAppIDs) {
+                    model.selectedAppIDs.subtract(selectableIDs)
                 } else {
                     model.selectAllApps(visibleApps)
                 }
@@ -284,9 +285,9 @@ struct AppRow: View {
 
 struct UninstallerReviewSheet: View {
     @ObservedObject var model: UninstallerModel
-    @Binding var detailItem: ScanItem?
     var onClose: () -> Void
     @EnvironmentObject private var app: AppModel
+    @State private var detailItem: ScanItem?
 
     private var allAssociationsForSelected: [ScanItem] {
         model.reviewAssociations
@@ -343,11 +344,12 @@ struct UninstallerReviewSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.coral)
-                .disabled(model.reviewAppIDs.isEmpty && model.reviewAssociationIDs.isEmpty)
+                .disabled(model.reviewAppIDs.isEmpty)
             }
             .padding(16)
         }
         .frame(width: 760, height: 620)
+        .sheet(item: $detailItem) { item in ItemDetailView(item: item) }
     }
 
     private func appSection(_ appRecord: AppRecord) -> some View {

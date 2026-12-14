@@ -86,7 +86,7 @@ enum SecurityReader {
     /// signed by Apple. Without administrator rights `lsof` sees the current
     /// user's processes, which is what Fettle reports.
     static func readNetwork() -> (listeners: [NetworkSocket], connections: [NetworkSocket], error: String?) {
-        let result = Shell.run(lsofPath, ["-nP", "-iTCP", "-FpcnT"], timeout: 8)
+        let result = Shell.run(lsofPath, ["-nP", "-iTCP", "-FpcntT"], timeout: 8)
         // lsof exits with 1 when nothing matches.
         guard !result.timedOut, result.status == 0 || (result.status == 1 && result.stdout.isEmpty) else {
             return ([], [], L("Network sockets could not be read.") + (result.timedOut ? " (timeout)" : ""))
@@ -103,7 +103,11 @@ enum SecurityReader {
             }
             return resolved
         }
-        return (groupListeners(sockets), sockets.filter { $0.state == "ESTABLISHED" }.sorted(by: connectionOrder), nil)
+        var seenConnectionIDs = Set<String>()
+        let connections = sockets
+            .filter { $0.state == "ESTABLISHED" && seenConnectionIDs.insert($0.id).inserted }
+            .sorted(by: connectionOrder)
+        return (groupListeners(sockets), connections, nil)
     }
 
     /// Connects to each sharing port on the loopback address. A port that
@@ -228,23 +232,31 @@ enum SecurityReader {
         return nil
     }
 
-    /// Parses `lsof -F pcnT` output: a `p` line per process, then one `f`
-    /// line per file with `n` (name) and `T` (TCP info such as `ST=LISTEN`).
+    /// Parses `lsof -F pcntT` (or `-F pcnT`) output: a `p` line per process,
+    /// then one `f` line per file with `t` (type, e.g. `IPv4`/`IPv6`),
+    /// `n` (name) and `T` (TCP info such as `ST=LISTEN`).
     static func parseLsof(_ text: String) -> [NetworkSocket] {
         var sockets: [NetworkSocket] = []
         var pid: Int32 = 0
         var command = ""
+        var socketType: String?
         var name: String?
         var state: String?
 
         func flush() {
-            defer { name = nil; state = nil }
+            defer { socketType = nil; name = nil; state = nil }
             guard let name, let state, pid > 0 else { return }
             let parts = name.components(separatedBy: "->")
             let local = splitEndpoint(parts[0])
             let remote = parts.count > 1 ? splitEndpoint(parts[1]) : (address: "*", port: "*")
+            let proto: String
+            if let socketType {
+                proto = socketType.uppercased().contains("IPV6") ? "tcp6" : "tcp4"
+            } else {
+                proto = local.address.contains(":") || local.address.hasPrefix("[") ? "tcp6" : "tcp4"
+            }
             sockets.append(NetworkSocket(
-                proto: local.address.contains(":") || local.address.hasPrefix("[") ? "tcp6" : "tcp4",
+                proto: proto,
                 localAddress: local.address,
                 localPort: local.port,
                 remoteAddress: remote.address,
@@ -267,6 +279,8 @@ enum SecurityReader {
                 command = value
             case "f":
                 flush()
+            case "t":
+                socketType = value
             case "n":
                 name = value
             case "T":

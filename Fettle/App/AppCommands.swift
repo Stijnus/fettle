@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct AppCommands: Commands {
     @ObservedObject var app: AppModel
@@ -46,12 +47,16 @@ struct AppCommands: Commands {
 
 extension AppModel {
     func selectAllCurrent() {
+        if NSApp.keyWindow?.firstResponder is NSTextView {
+            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+            return
+        }
         switch selectedModule {
         case .disk: disk.selectAll(query: searchText)
         case .maintenance: maintenance.selectAll(query: searchText)
         case .privacy: privacy.selectAll(query: searchText)
-        case .uninstaller: uninstaller.selectAllApps()
-        case .updater: updater.selectAll()
+        case .uninstaller: uninstaller.selectAllApps(query: searchText)
+        case .updater: updater.selectAll(query: searchText)
         default: break
         }
     }

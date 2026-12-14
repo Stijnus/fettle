@@ -6,15 +6,10 @@ struct PrivacyView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
     @State private var detailItem: ScanItem?
-    @State private var categoryFilter: ItemCategory?
     @State private var showSkipped = false
 
     private var visible: [ScanItem] {
-        var items = model.filteredItems(query: app.searchText).filter { $0.category != .recentItems }
-        if let categoryFilter {
-            items = items.filter { $0.category == categoryFilter }
-        }
-        return items
+        model.filteredItems(query: app.searchText).filter { $0.category != .recentItems }
     }
 
     private var locations: [(String, [ScanItem])] {
@@ -94,28 +89,31 @@ struct PrivacyView: View {
                     .padding(.bottom, 6)
                 HStack(spacing: 8) {
                     Menu {
-                        Button(L("All categories")) { categoryFilter = nil }
+                        Button(L("All categories")) { model.categoryFilter = nil }
                         ForEach(categoriesPresent, id: \.self) { category in
-                            Button(category.title) { categoryFilter = category }
+                            Button(category.title) { model.categoryFilter = category }
                         }
                     } label: {
-                        Label(categoryFilter?.title ?? L("All categories"), systemImage: "line.3.horizontal.decrease.circle")
+                        Label(model.categoryFilter?.title ?? L("All categories"), systemImage: "line.3.horizontal.decrease.circle")
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     Button { showSkipped = true } label: { Label(L("Skipped") + " \(model.skipped.count)", systemImage: "minus.circle") }
                         .buttonStyle(.borderless).controlSize(.small)
                     Spacer()
+                    let selectableVisibleIDs = Set(visible.filter { model.isSelectable($0) }.map(\.id))
+                    let allVisibleSelected = !selectableVisibleIDs.isEmpty && selectableVisibleIDs.isSubset(of: model.selectedIDs)
                     Button {
-                        if !model.selectedIDs.isEmpty && model.selectedIDs.count >= visible.count {
-                            model.selectedIDs.removeAll()
+                        if allVisibleSelected {
+                            model.selectedIDs.subtract(selectableVisibleIDs)
                         } else {
                             model.selectAll(query: app.searchText)
                         }
                     } label: {
-                        Label(L("Select All"), systemImage: "checkmark.circle")
+                        Label(allVisibleSelected ? L("Deselect All") : L("Select All"), systemImage: "checkmark.circle")
                     }
                     .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(selectableVisibleIDs.isEmpty)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 6)
@@ -260,8 +258,7 @@ struct PrivacyView: View {
 
     private var resultsList: some View {
         List(selection: $model.selectedIDs) {
-            ForEach(locations.indices, id: \.self) { index in
-                let location = locations[index]
+            ForEach(locations, id: \.0) { location in
                 Section {
                     let grouped = Dictionary(grouping: location.1, by: { $0.category })
                     ForEach(categoriesPresent.filter { grouped[$0] != nil }, id: \.self) { category in

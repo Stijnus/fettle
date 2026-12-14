@@ -117,10 +117,32 @@ final class AppModel: ObservableObject {
         // Only the attention count feeds the sidebar badge and Overview card,
         // so live socket refreshes do not redraw the whole window.
         security.$snapshot
-            .map { $0.map { "\($0.attentionCount)|\($0.readAt.timeIntervalSince1970)" } }
+            .map { $0?.attentionCount }
             .removeDuplicates()
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+
+        ignoreList.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        health.$activeAlerts
+            .map(\.count)
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        Publishers.MergeMany([
+            disk.$isScanning.eraseToAnyPublisher(),
+            maintenance.$isScanning.eraseToAnyPublisher(),
+            uninstaller.$isScanning.eraseToAnyPublisher(),
+            updater.$isScanning.eraseToAnyPublisher(),
+            privacy.$isScanning.eraseToAnyPublisher(),
+            extensions.$isScanning.eraseToAnyPublisher(),
+            loginItems.$isScanning.eraseToAnyPublisher()
+        ])
+        .sink { [weak self] _ in self?.objectWillChange.send() }
+        .store(in: &cancellables)
 
         history.objectWillChange
             .debounce(for: .milliseconds(350), scheduler: RunLoop.main)
@@ -188,16 +210,27 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func mainAppWindow() -> NSWindow? {
+        let candidates = NSApp.windows.filter { window in
+            guard window.canBecomeMain, !(window is NSPanel) else { return false }
+            let id = window.identifier?.rawValue ?? ""
+            if id.contains("Settings") || id.contains("Preferences") || id.contains("com_apple_SwiftUI_Settings") { return false }
+            if window.title == "Settings" || window.title == "Instellingen" || window.title == "Preferences" { return false }
+            return true
+        }
+        return candidates.first { ($0.identifier?.rawValue ?? "").contains("main") } ?? candidates.first
+    }
+
     func showMainWindow() {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        if let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+        if let window = mainAppWindow() {
             window.makeKeyAndOrderFront(nil)
             return
         }
         openMainWindowHandler?()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) })?.makeKeyAndOrderFront(nil)
+            self.mainAppWindow()?.makeKeyAndOrderFront(nil)
         }
     }
 
@@ -493,17 +526,25 @@ final class AppModel: ObservableObject {
 extension BaseScanModel {
     func removeFromReport(_ item: ScanItem) {
         guard var current = report else { return }
-        current.items.removeAll { $0.id == item.id }
+        let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
+        let removedIDs = Set(current.items.filter { candidate in
+            candidate.id == item.id || FileSafety.isInside(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
+        }.map(\.id))
+        current.items.removeAll { removedIDs.contains($0.id) }
         report = current
-        selectedIDs.remove(item.id)
+        selectedIDs.subtract(removedIDs)
     }
 }
 
 extension PrivacyModel {
     func removeFromReport(_ item: ScanItem) {
         guard var current = report else { return }
-        current.items.removeAll { $0.id == item.id }
+        let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
+        let removedIDs = Set(current.items.filter { candidate in
+            candidate.id == item.id || FileSafety.isInside(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
+        }.map(\.id))
+        current.items.removeAll { removedIDs.contains($0.id) }
         report = current
-        selectedIDs.remove(item.id)
+        selectedIDs.subtract(removedIDs)
     }
 }

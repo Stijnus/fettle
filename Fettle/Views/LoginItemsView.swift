@@ -69,7 +69,7 @@ struct LoginItemsView: View {
                             caption: L("Manageable"),
                             facts: [
                                 SummaryFact(icon: "gearshape.2", label: L("Background items"), value: model.isScanning && model.records.isEmpty ? "—" : "\(model.background.count)", tint: Palette.violet, help: L("Managed by macOS")),
-                                SummaryFact(icon: "power", label: L("Loaded"), value: model.isScanning && model.records.isEmpty ? "—" : "\(model.records.filter { $0.status == L("Loaded") }.count)", tint: Palette.green, help: L("Startup status is read from launchd."))
+                                SummaryFact(icon: "power", label: L("Loaded"), value: model.isScanning && model.records.isEmpty ? "—" : "\(model.records.filter { $0.isLoaded }.count)", tint: Palette.green, help: L("Startup status is read from launchd."))
                             ]
                         )
                         if !model.isScanning && model.backgroundItemsTimedOut {

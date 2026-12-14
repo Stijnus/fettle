@@ -66,7 +66,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     private func install() {
-        guard statusItem == nil, let app else { return }
+        guard statusItem == nil, app != nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
             button.image = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: "Fettle")
@@ -84,6 +84,11 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.animates = true
         popover.delegate = self
         popover.contentSize = NSSize(width: 368, height: 480)
+        self.popover = popover
+    }
+
+    private func makePopoverContentController() -> NSViewController? {
+        guard let app else { return nil }
         let actions = MenuBarActions(
             open: { [weak self] in self?.openMainWindow() },
             settings: { [weak self] in self?.openSettings() },
@@ -94,8 +99,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         )
         let root = MenuBarPopoverView(app: app, health: app.health, actions: actions)
             .environmentObject(app)
-        popover.contentViewController = NSHostingController(rootView: root)
-        self.popover = popover
+        return NSHostingController(rootView: root)
     }
 
     private func remove() {
@@ -121,6 +125,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             accessibilityDescription: hasAlert ? L("Fettle needs attention") : "Fettle"
         )
         item.button?.image?.isTemplate = true
+        item.button?.toolTip = L("Fettle Mac health")
+        item.button?.setAccessibilityLabel(L("Fettle Mac health"))
     }
 
     @objc private func togglePopover() {
@@ -128,6 +134,9 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            if popover.contentViewController == nil {
+                popover.contentViewController = makePopoverContentController()
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
             popover.contentViewController?.view.window?.makeKey()
@@ -135,12 +144,17 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
-        // Keep the status item visible; the popover is recreated on demand.
+        // Release the SwiftUI hosting controller while hidden so the popover
+        // stops re-rendering on background health ticks and breaks the retain cycle.
+        popover?.contentViewController = nil
     }
 
     func showPopover() {
         guard let button = statusItem?.button, let popover else { return }
         if !popover.isShown {
+            if popover.contentViewController == nil {
+                popover.contentViewController = makePopoverContentController()
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
     }
@@ -154,7 +168,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover?.performClose(nil)
         app?.showMainWindow()
         if let item = settingsMenuItem(), let action = item.action {
-            if item.target?.perform(action, with: item) != nil { return }
+            if NSApp.sendAction(action, to: item.target, from: item) { return }
         }
         let modern = NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         if !modern {
@@ -192,11 +206,16 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     private func confirmEjectAll() {
-        popover?.performClose(nil)
         guard let app else { return }
         let targets = app.health.snapshot?.ejectableVolumes ?? []
+        popover?.performClose(nil)
         guard !targets.isEmpty else {
-            app.health.setMessage(L("No ejectable drives are connected."))
+            let info = NSAlert()
+            info.messageText = L("Eject All")
+            info.informativeText = L("No ejectable drives are connected.")
+            info.alertStyle = .informational
+            info.addButton(withTitle: L("OK"))
+            info.runModal()
             return
         }
         let alert = NSAlert()

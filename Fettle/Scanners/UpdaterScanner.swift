@@ -45,6 +45,12 @@ enum UpdaterScanner {
             return Result(records: [], skipped: skipped, notes: notes, duration: Date().timeIntervalSince(started))
         }
 
+        enum InspectOutcome: Sendable {
+            case record(AppUpdateRecord)
+            case ignored
+            case skipped
+        }
+
         var records: [AppUpdateRecord] = []
         var ignoredCount = 0
         let total = appURLs.count
@@ -57,22 +63,28 @@ enum UpdaterScanner {
                 fraction: 0.03 + 0.92 * Double(index) / Double(total),
                 message: L("Checking %d of %d…", index + 1, total)
             ))
-            let chunkRecords = await withTaskGroup(of: AppUpdateRecord?.self) { group in
+            let chunkOutcomes = await withTaskGroup(of: InspectOutcome.self) { group in
                 for url in chunk {
                     group.addTask {
-                        if cancelled() { return nil }
-                        if DiskCleanupScanner.isIgnored(url, ignoreList) { return nil }
-                        return await inspect(appAt: url)
+                        if cancelled() { return .skipped }
+                        if DiskCleanupScanner.isIgnored(url, ignoreList) { return .ignored }
+                        if let record = await inspect(appAt: url) { return .record(record) }
+                        return .skipped
                     }
                 }
-                var output: [AppUpdateRecord] = []
-                for await record in group {
-                    if let record { output.append(record) }
+                var output: [InspectOutcome] = []
+                for await outcome in group {
+                    output.append(outcome)
                 }
                 return output
             }
-            ignoredCount += chunk.count - chunkRecords.count
-            records.append(contentsOf: chunkRecords)
+            for outcome in chunkOutcomes {
+                switch outcome {
+                case .record(let record): records.append(record)
+                case .ignored: ignoredCount += 1
+                case .skipped: break
+                }
+            }
             index = end
         }
 
@@ -166,9 +178,15 @@ enum UpdaterScanner {
                 guard let minimum = entry.minimumSystemVersion else { return true }
                 return MacOSVersion.isAtLeast(minimum)
             }
-            guard let latest = compatible.max(by: {
-                let left = $0.shortVersion ?? $0.buildVersion ?? ""
-                let right = $1.shortVersion ?? $1.buildVersion ?? ""
+            guard let latest = compatible.max(by: { lhs, rhs in
+                if let ls = lhs.shortVersion, let rs = rhs.shortVersion, !ls.isEmpty, !rs.isEmpty, ls != rs {
+                    return VersionOrder.compare(ls, rs) == .orderedAscending
+                }
+                if let lb = lhs.buildVersion, let rb = rhs.buildVersion, !lb.isEmpty, !rb.isEmpty, lb != rb {
+                    return VersionOrder.compare(lb, rb) == .orderedAscending
+                }
+                let left = lhs.shortVersion ?? lhs.buildVersion ?? ""
+                let right = rhs.shortVersion ?? rhs.buildVersion ?? ""
                 return VersionOrder.compare(left, right) == .orderedAscending
             }) else {
                 if let first = entries.first, let minimum = first.minimumSystemVersion, !MacOSVersion.isAtLeast(minimum) {
@@ -193,10 +211,19 @@ enum UpdaterScanner {
             record.minimumSystemVersion = latest.minimumSystemVersion
             record.source = .sparkle
 
-            if latestVersion.isEmpty || version.isEmpty {
+            let isNewer: Bool
+            if let latestShort = latest.shortVersion, !latestShort.isEmpty, !version.isEmpty {
+                isNewer = VersionOrder.isNewer(latestShort, than: version)
+            } else if let latestBuild = latest.buildVersion, !latestBuild.isEmpty, !build.isEmpty {
+                isNewer = VersionOrder.isNewer(latestBuild, than: build)
+            } else {
+                isNewer = !latestVersion.isEmpty && !version.isEmpty && VersionOrder.isNewer(latestVersion, than: version)
+            }
+
+            if latestVersion.isEmpty || (version.isEmpty && build.isEmpty) {
                 record.status = .noChannel
                 record.errorMessage = L("The update feed did not contain a usable version.")
-            } else if VersionOrder.isNewer(latestVersion, than: version) {
+            } else if isNewer {
                 record.status = .available
                 record.errorMessage = nil
             } else {
@@ -223,17 +250,39 @@ enum UpdaterScanner {
     static func loadFeed(_ url: URL) async throws -> Data {
         let data: Data
         if url.isFileURL {
+            var st = stat()
+            let ok = url.withUnsafeFileSystemRepresentation { path -> Bool in
+                guard let path else { return false }
+                return stat(path, &st) == 0
+            }
+            guard ok, (st.st_mode & S_IFMT) == S_IFREG else {
+                throw AppcastError.malformed(L("The update feed could not be read."))
+            }
+            guard st.st_size <= Int64(maximumFeedBytes) else {
+                throw AppcastError.tooLarge
+            }
             data = try Data(contentsOf: url)
         } else {
             var request = URLRequest(url: url)
             request.timeoutInterval = 12
             request.cachePolicy = .reloadIgnoringLocalCacheData
-            request.setValue("Fettle/1.2 (macOS)", forHTTPHeaderField: "User-Agent")
-            let (body, response) = try await feedSession.data(for: request)
+            request.setValue("Fettle/1.4 (macOS)", forHTTPHeaderField: "User-Agent")
+            let (bytes, response) = try await feedSession.bytes(for: request)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 throw AppcastError.malformed(L("The update feed returned HTTP %d.", http.statusCode))
             }
-            data = body
+            if response.expectedContentLength > Int64(maximumFeedBytes) {
+                throw AppcastError.tooLarge
+            }
+            var collected = Data()
+            collected.reserveCapacity(min(maximumFeedBytes, max(4_096, Int(max(0, response.expectedContentLength)))))
+            for try await byte in bytes {
+                if collected.count >= maximumFeedBytes {
+                    throw AppcastError.tooLarge
+                }
+                collected.append(byte)
+            }
+            data = collected
         }
         guard !data.isEmpty else { throw AppcastError.empty }
         guard data.count <= maximumFeedBytes else { throw AppcastError.tooLarge }
@@ -261,16 +310,21 @@ enum UpdaterScanner {
     private static func resolvedURL(_ value: String, relativeTo appURL: URL) -> URL? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        if trimmed.hasPrefix("file://") {
-            return URL(string: trimmed)
+        let allowLocalFixtures = ProcessInfo.processInfo.environment["FETTLE_HOME"] != nil
+        if allowLocalFixtures {
+            if trimmed.hasPrefix("file://") {
+                return URL(string: trimmed)
+            }
+            if trimmed.hasPrefix("/") {
+                return URL(fileURLWithPath: (trimmed as NSString).expandingTildeInPath)
+            }
         }
-        if trimmed.hasPrefix("/") {
-            return URL(fileURLWithPath: (trimmed as NSString).expandingTildeInPath)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else {
+            return nil
         }
-        if let url = URL(string: trimmed), url.scheme != nil {
-            return url
-        }
-        return URL(string: trimmed, relativeTo: appURL)?.absoluteURL
+        return url
     }
 }
 
@@ -288,6 +342,8 @@ private struct RawAppcastItem {
     var notes: String?
     var releaseDate: Date?
     var minimumSystemVersion: String?
+    var channel: String?
+    var excludedByOS: Bool = false
 }
 
 private final class AppcastDelegate: NSObject, XMLParserDelegate {
@@ -295,21 +351,32 @@ private final class AppcastDelegate: NSObject, XMLParserDelegate {
     private var current: RawAppcastItem?
     private var text = ""
     private var inItem = false
+    private var inDeltas = false
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
         let name = (qName ?? elementName).lowercased()
         if name == "item" {
             inItem = true
+            inDeltas = false
             current = RawAppcastItem()
             text = ""
             return
         }
         guard inItem else { return }
-        if name == "enclosure" {
-            current?.enclosureURL = attribute(attributeDict, "url")
-            current?.enclosureShortVersion = attribute(attributeDict, "sparkle:shortVersionString")
-            current?.enclosureBuildVersion = attribute(attributeDict, "sparkle:version")
-            current?.enclosureLength = attribute(attributeDict, "length")
+        if name == "sparkle:deltas" || name == "deltas" {
+            inDeltas = true
+            return
+        }
+        if name == "enclosure", !inDeltas, attribute(attributeDict, "sparkle:deltaFrom") == nil {
+            if let os = attribute(attributeDict, "sparkle:os")?.lowercased(), !os.isEmpty, os != "macos" {
+                if current?.enclosureURL == nil { current?.excludedByOS = true }
+            } else {
+                current?.excludedByOS = false
+                current?.enclosureURL = attribute(attributeDict, "url")
+                current?.enclosureShortVersion = attribute(attributeDict, "sparkle:shortVersionString")
+                current?.enclosureBuildVersion = attribute(attributeDict, "sparkle:version")
+                current?.enclosureLength = attribute(attributeDict, "length")
+            }
         }
         text = ""
     }
@@ -327,9 +394,14 @@ private final class AppcastDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
         let name = (qName ?? elementName).lowercased()
         guard inItem else { return }
+        if name == "sparkle:deltas" || name == "deltas" {
+            inDeltas = false
+            text = ""
+            return
+        }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if name == "item" {
-            if let current {
+            if let current, !current.excludedByOS, (current.channel ?? "").isEmpty {
                 let notes = current.notes.map { plainText($0) }
                 items.append(AppcastEntry(
                     shortVersion: current.shortVersion ?? current.enclosureShortVersion,
@@ -345,15 +417,18 @@ private final class AppcastDelegate: NSObject, XMLParserDelegate {
             }
             current = nil
             inItem = false
+            inDeltas = false
             text = ""
             return
         }
-        guard current != nil else { return }
+        guard current != nil, !inDeltas else { return }
         switch name {
         case "sparkle:shortversionstring", "shortversionstring":
             current?.shortVersion = value.isEmpty ? nil : value
         case "sparkle:version", "version":
             current?.buildVersion = value.isEmpty ? nil : value
+        case "sparkle:channel", "channel":
+            current?.channel = value.isEmpty ? nil : value
         case "title":
             current?.title = value.isEmpty ? nil : value
         case "link":

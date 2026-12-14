@@ -1228,7 +1228,8 @@ struct NetworkChartCard: View {
                     ForEach(samples) { sample in
                         LineMark(
                             x: .value("Time", sample.date),
-                            y: .value("MB/s", sample.networkInBytesPerSecond / 1_000_000)
+                            y: .value("MB/s", sample.networkInBytesPerSecond / 1_000_000),
+                            series: .value("Direction", "Download")
                         )
                         .foregroundStyle(Palette.blue)
                         .lineStyle(StrokeStyle(lineWidth: 1.6))
@@ -1237,7 +1238,8 @@ struct NetworkChartCard: View {
                     ForEach(samples) { sample in
                         LineMark(
                             x: .value("Time", sample.date),
-                            y: .value("MB/s", sample.networkOutBytesPerSecond / 1_000_000)
+                            y: .value("MB/s", sample.networkOutBytesPerSecond / 1_000_000),
+                            series: .value("Direction", "Upload")
                         )
                         .foregroundStyle(Palette.violet)
                         .lineStyle(StrokeStyle(lineWidth: 1.6))
@@ -1270,6 +1272,24 @@ struct NetworkChartCard: View {
     }
 }
 
+@MainActor
+private enum AppIconCache {
+    private static var icons: [String: NSImage] = [:]
+    private static var missing = Set<String>()
+
+    static func icon(for bundleID: String) -> NSImage? {
+        if let cached = icons[bundleID] { return cached }
+        if missing.contains(bundleID) { return nil }
+        guard let url = SystemActions.appURL(for: bundleID) else {
+            missing.insert(bundleID)
+            return nil
+        }
+        let image = NSWorkspace.shared.icon(forFile: url.path)
+        icons[bundleID] = image
+        return image
+    }
+}
+
 struct AppIconBadge: View {
     var bundleID: String?
     var fallback: String = "app.fill"
@@ -1277,8 +1297,8 @@ struct AppIconBadge: View {
 
     var body: some View {
         Group {
-            if let bundleID, let url = SystemActions.appURL(for: bundleID) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+            if let bundleID, let image = AppIconCache.icon(for: bundleID) {
+                Image(nsImage: image)
                     .resizable()
                     .interpolation(.high)
                     .frame(width: size, height: size)
@@ -1296,6 +1316,8 @@ struct ProcessTable: View {
     @ObservedObject var model: HealthModel
     var processes: [ProcessReading]
     var isMemory: Bool
+    var scrollable: Bool = false
+    var onRequestQuit: ((ProcessReading, Bool) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1308,43 +1330,62 @@ struct ProcessTable: View {
             .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
             .padding(.vertical, 4)
             Divider()
-            ForEach(processes) { process in
-                HStack(spacing: 8) {
-                    HStack(spacing: 6) {
-                        if process.isApplication {
-                            AppIconBadge(bundleID: process.bundleID, fallback: "app.fill", size: 14)
-                        } else {
-                            Image(systemName: "gearshape.2.fill")
-                                .font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 14)
-                        }
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(process.displayName).font(.system(size: 10.5, weight: .medium)).lineLimit(1)
-                            Text(process.bundleID ?? process.path ?? "pid \(process.pid)")
-                                .font(.system(size: 8, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
-                        }
+            if scrollable {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        rows
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(process.cpuText).font(.system(size: 9.5, weight: .medium).monospacedDigit()).foregroundStyle(isMemory ? .secondary : Palette.blue).frame(width: 58, alignment: .trailing)
-                    Text(process.memoryText).font(.system(size: 9.5, weight: .medium).monospacedDigit()).foregroundStyle(isMemory ? Palette.violet : .secondary).frame(width: 80, alignment: .trailing)
-                    HStack(spacing: 4) {
-                        Button(L("Quit")) { model.requestQuit(process, force: false) }
-                            .buttonStyle(.borderless)
-                            .font(.system(size: 9))
-                            .disabled(!process.canManage)
-                        Menu {
-                            Button(L("Force Quit"), role: .destructive) { model.requestQuit(process, force: true) }
-                        } label: {
-                            Image(systemName: "ellipsis.circle").font(.system(size: 9))
-                        }
-                        .menuStyle(.borderlessButton)
-                        .frame(width: 18)
-                        .disabled(!process.canManage)
-                    }
-                    .frame(width: 92, alignment: .trailing)
                 }
-                .padding(.vertical, 3)
-                Divider().opacity(0.22)
+            } else {
+                VStack(spacing: 0) {
+                    rows
+                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        ForEach(processes) { process in
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    if process.isApplication {
+                        AppIconBadge(bundleID: process.bundleID, fallback: "app.fill", size: 14)
+                    } else {
+                        Image(systemName: "gearshape.2.fill")
+                            .font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 14)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(process.displayName).font(.system(size: 10.5, weight: .medium)).lineLimit(1)
+                        Text(process.bundleID ?? process.path ?? "pid \(process.pid)")
+                            .font(.system(size: 8, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(process.cpuText).font(.system(size: 9.5, weight: .medium).monospacedDigit()).foregroundStyle(isMemory ? .secondary : Palette.blue).frame(width: 58, alignment: .trailing)
+                Text(process.memoryText).font(.system(size: 9.5, weight: .medium).monospacedDigit()).foregroundStyle(isMemory ? Palette.violet : .secondary).frame(width: 80, alignment: .trailing)
+                HStack(spacing: 4) {
+                    Button(L("Quit")) {
+                        if let onRequestQuit { onRequestQuit(process, false) } else { model.requestQuit(process, force: false) }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 9))
+                    .disabled(!process.canManage)
+                    Menu {
+                        Button(L("Force Quit"), role: .destructive) {
+                            if let onRequestQuit { onRequestQuit(process, true) } else { model.requestQuit(process, force: true) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.system(size: 9))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .frame(width: 18)
+                    .disabled(!process.canManage)
+                }
+                .frame(width: 92, alignment: .trailing)
+            }
+            .padding(.vertical, 3)
+            Divider().opacity(0.22)
         }
     }
 }
@@ -1354,6 +1395,7 @@ struct AllProcessesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var sort: ProcessSort = .cpu
+    @State private var localConfirmation: ProcessConfirmation?
 
     enum ProcessSort: String, CaseIterable, Identifiable {
         case cpu, memory, name
@@ -1400,8 +1442,17 @@ struct AllProcessesSheet: View {
             }
             .padding(8)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
-            ProcessTable(model: model, processes: filtered, isMemory: sort == .memory)
-                .frame(maxHeight: .infinity, alignment: .top)
+            ProcessTable(
+                model: model,
+                processes: filtered,
+                isMemory: sort == .memory,
+                scrollable: true,
+                onRequestQuit: { process, force in
+                    guard process.canManage, !process.isOwnProcess else { return }
+                    localConfirmation = ProcessConfirmation(process: process, force: force)
+                }
+            )
+            .frame(maxHeight: .infinity, alignment: .top)
             HStack {
                 Text(L("Quit sends a normal close request. Force Quit can lose unsaved work."))
                     .font(.system(size: 9.5)).foregroundStyle(.tertiary)
@@ -1410,6 +1461,18 @@ struct AllProcessesSheet: View {
         }
         .padding(20)
         .frame(width: 760, height: 560)
+        .alert(item: $localConfirmation) { request in
+            Alert(
+                title: Text(request.force ? L("Force quit %@?", request.process.displayName) : L("Quit %@?", request.process.displayName)),
+                message: Text(request.force
+                    ? L("Force quitting can lose unsaved work. Fettle rechecks that this is still the same process before stopping it.")
+                    : L("Fettle asks the app to quit. Unsaved work may be lost if the app closes without saving.")),
+                primaryButton: .destructive(Text(request.force ? L("Force Quit") : L("Quit"))) {
+                    model.performQuit(request)
+                },
+                secondaryButton: .cancel()
+            )
+        }
     }
 }
 
@@ -1419,8 +1482,11 @@ struct FreeMemorySheet: View {
     @State private var selected = Set<pid_t>()
 
     private var candidates: [ProcessReading] { model.freeMemoryCandidates }
+    private var activeSelected: Set<pid_t> {
+        selected.intersection(Set(candidates.map(\.pid)))
+    }
     private var selectedBytes: UInt64 {
-        candidates.filter { selected.contains($0.pid) }.reduce(0) { $0 + $1.memoryBytes }
+        candidates.filter { activeSelected.contains($0.pid) }.reduce(0) { $0 + $1.memoryBytes }
     }
 
     var body: some View {
@@ -1437,10 +1503,10 @@ struct FreeMemorySheet: View {
             Text(L("macOS manages memory itself, and a system-wide purge needs administrator rights that Fettle does not request. Quitting apps you are not using is the safe way to release their memory. Unsaved work may be lost, so save first."))
                 .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Text(L("%d apps · %@ selected", selected.count, Fmt.bytes(Int64(selectedBytes)))).font(.system(size: 10, weight: .medium))
+                Text(L("%d apps · %@ selected", activeSelected.count, Fmt.bytes(Int64(selectedBytes)))).font(.system(size: 10, weight: .medium))
                 Spacer()
-                Button(selected.count == candidates.count ? L("Deselect All") : L("Select All")) {
-                    selected = selected.count == candidates.count ? [] : Set(candidates.map(\.pid))
+                Button(!candidates.isEmpty && activeSelected.count == candidates.count ? L("Deselect All") : L("Select All")) {
+                    selected = (!candidates.isEmpty && activeSelected.count == candidates.count) ? [] : Set(candidates.map(\.pid))
                 }
                 .buttonStyle(.borderless)
                 .font(.system(size: 9.5))
@@ -1480,17 +1546,20 @@ struct FreeMemorySheet: View {
                 Button(L("Cancel")) { dismiss() }
                 Spacer()
                 Button {
-                    model.performFreeMemory(pids: selected)
+                    model.performFreeMemory(pids: activeSelected)
                 } label: {
                     Label(L("Quit Selected Apps"), systemImage: "wind")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.accent)
-                .disabled(selected.isEmpty)
+                .disabled(activeSelected.isEmpty)
             }
         }
         .padding(20)
         .frame(width: 560, height: 500)
+        .onChange(of: candidates.map(\.pid)) { _, pids in
+            selected.formIntersection(Set(pids))
+        }
     }
 }
 

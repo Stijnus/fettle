@@ -883,6 +883,112 @@ enum SelfTest {
             try expect(!rescanned.contains { $0.path.hasSuffix("/denied") }, "permission failure persisted after access was restored")
             return "permission denial and recovery recorded"
         }
+
+        runner.test("MacOSVersion, PowerReader and Sparkle appcast edge cases") {
+            let currentOS = MacOSVersion.current
+            try expect(currentOS.first?.isNumber == true, "MacOSVersion.current must be numeric regardless of locale, got \(currentOS)")
+            try expect(MacOSVersion.isAtLeast("12.0"), "current macOS should satisfy 12.0")
+            try expect(PowerReader.formatValue(key: "standbydelayhigh", value: "86400") == L("%d hours", 24), "standbydelayhigh seconds formatting wrong")
+            try expect(PowerReader.formatValue(key: "highstandbythreshold", value: "50") == "50%", "highstandbythreshold percent formatting wrong")
+
+            let xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+              <channel>
+                <item>
+                  <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
+                  <sparkle:version>200</sparkle:version>
+                  <enclosure url="https://example.test/App-2.0.0.zip" length="5000000" type="application/octet-stream"/>
+                  <sparkle:deltas>
+                    <enclosure url="https://example.test/App-2.0.0.delta" sparkle:deltaFrom="199" length="12000" type="application/octet-stream"/>
+                  </sparkle:deltas>
+                </item>
+                <item>
+                  <sparkle:channel>beta</sparkle:channel>
+                  <sparkle:shortVersionString>3.0.0-beta</sparkle:shortVersionString>
+                  <sparkle:version>300</sparkle:version>
+                  <enclosure url="https://example.test/App-3.0.0-beta.zip" length="5000000" type="application/octet-stream"/>
+                </item>
+                <item>
+                  <sparkle:shortVersionString>2.5.0</sparkle:shortVersionString>
+                  <sparkle:version>250</sparkle:version>
+                  <enclosure url="https://example.test/App-win.exe" sparkle:os="windows" length="5000000" type="application/octet-stream"/>
+                </item>
+              </channel>
+            </rss>
+            """
+            let entries = try UpdaterScanner.parseAppcast(Data(xml.utf8))
+            try expect(entries.count == 1, "beta channel and non-macOS enclosures should be excluded, got \(entries.count)")
+            try expect(entries[0].downloadURL?.absoluteString == "https://example.test/App-2.0.0.zip", "delta enclosure overwrote main download URL")
+            try expect(entries[0].updateSize == 5_000_000, "delta enclosure overwrote main update size")
+            return "locale version, pmset seconds/percent and appcast deltas verified"
+        }
+
+        runner.test("file safety, symlink Trash, alias and parser regressions") {
+            try expect(!FileSafety.canonicalPath("/nonexistent-fettle-check").hasPrefix("//"), "canonicalPath produced double leading slash")
+            try expect(!FileSafety.isAppleIdentifier("com.applebees.app"), "isAppleIdentifier matched non-Apple prefix")
+            let scriptsPath = AppPaths.applicationScripts.appendingPathComponent("com.test.app")
+            try expect(FileSafety.isPathAllowed(scriptsPath, scope: .uninstaller), "Application Scripts should be allowed for uninstaller")
+            try expect(!FileSafety.isPathAllowed(URL(fileURLWithPath: "/Library/Preferences/foo.plist"), scope: .uninstaller, extraRoots: [URL(fileURLWithPath: "/Library/Preferences")]), "uninstaller allowed /Library")
+
+            // Symlink in Trash can be emptied without touching its target.
+            let target = paths.home.appendingPathComponent("Documents/trash-symlink-target.txt")
+            try Data("safe".utf8).write(to: target)
+            try? FileManager.default.createDirectory(at: AppPaths.trash, withIntermediateDirectories: true)
+            let trashLink = AppPaths.trash.appendingPathComponent("dangling-or-live-link")
+            try? FileManager.default.removeItem(at: trashLink)
+            try FileManager.default.createSymbolicLink(at: trashLink, withDestinationURL: target)
+            if let fp = FileSafety.fingerprint(of: trashLink) {
+                let trashItem = ScanItem.make(url: trashLink, category: .trash, size: fp.size, fingerprint: fp, location: "~/.Trash", scope: .trash)
+                let outcome = FileSafety.emptyTrash([trashItem])
+                try expect(outcome.successCount == 1, "emptyTrash refused symlink in Trash")
+                try expect(!FileSafety.existsIncludingSymlink(trashLink), "symlink still in Trash")
+                try expect(FileManager.default.fileExists(atPath: target.path), "emptyTrash deleted symlink target")
+            }
+
+            // Regular file ending in .alias must not be flagged as a broken Finder alias.
+            let regularAlias = paths.home.appendingPathComponent("Documents/shell.alias")
+            try Data("alias ll='ls -la'\n".utf8).write(to: regularAlias)
+            var aliasSkipped: [SkippedItem] = []
+            let aliases = MaintenanceScanner.scanAliases(ignoreList: [], skipped: &aliasSkipped, cancelled: { false })
+            try expect(!aliases.contains { $0.url.lastPathComponent == "shell.alias" }, "regular .alias file falsely flagged as broken alias")
+
+            // Disallowed BTM item must be reported as disabled, and IPv6 wildcard lsof socket must be tcp6.
+            let btm = """
+             #1:
+             UUID: 00000000-0000-0000-0000-000000000099
+             Name: Disallowed Helper
+             Identifier: com.example.disallowed
+             Disposition: [enabled, disallowed, visible, notified]
+            """
+            let btmRecords = LoginItemsScanner.parseBackgroundItems(btm)
+            try expect(btmRecords.first?.enabled == false, "disallowed BTM item reported as enabled")
+
+            let lsof = "p990\ncrapportd\nf11\ntIPv4\nn*:52593\nTST=LISTEN\nf12\ntIPv6\nn*:52593\nTST=LISTEN\n"
+            let grouped = SecurityReader.groupListeners(SecurityReader.parseLsof(lsof))
+            try expect(grouped.count == 1 && grouped[0].proto == "tcp46", "IPv4+IPv6 wildcard listeners did not merge into tcp46")
+
+            // Multiple external drive alerts must have distinct IDs.
+            let a1 = HealthAlert(kind: .externalDrive, severity: .info, title: "External drive connected: DiskA", detail: "", date: Date())
+            let a2 = HealthAlert(kind: .externalDrive, severity: .info, title: "External drive connected: DiskB", detail: "", date: Date())
+            try expect(a1.id != a2.id, "duplicate HealthAlert IDs for distinct drives")
+
+            // DiskCleanupModel mode switch must clear stale local report.
+            try MainActor.assumeIsolated {
+                let settings = AppSettings()
+                let disk = DiskCleanupModel(settings: settings, ignoreList: IgnoreListStore(), history: HistoryStore())
+                let sampleFile = paths.home.appendingPathComponent("Documents/shell.alias")
+                let fp = FileSafety.fingerprint(of: sampleFile)!
+                disk.report = ScanReport(scannedAt: Date(), items: [ScanItem.make(url: sampleFile, category: .cache, size: fp.size, fingerprint: fp, location: "~/Documents", scope: .diskCleanup)], skipped: [])
+                disk.selectedIDs = Set(disk.items.map(\.id))
+                let extVol = VolumeInfo(url: URL(fileURLWithPath: "/Volumes/TestExt"), name: "TestExt", total: 1_000_000, available: 500_000, isExternal: true, isRemovable: true)
+                disk.startExternalScan(extVol)
+                disk.cancel()
+                try expect(disk.report == nil && disk.selectedIDs.isEmpty, "startExternalScan kept stale local report/selection")
+            }
+
+            return "safety, Trash symlink, .alias, BTM, lsof, alert IDs and mode switch verified"
+        }
     }
 }
 

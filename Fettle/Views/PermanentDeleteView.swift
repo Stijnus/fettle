@@ -83,6 +83,7 @@ struct PermanentDeleteView: View {
                     Button(L("Clear List")) { model.clear() }
                         .buttonStyle(.borderless)
                         .padding(.trailing, 8)
+                        .disabled(model.isWorking)
                 }
                 Button {
                     model.requestDelete()
@@ -92,7 +93,7 @@ struct PermanentDeleteView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.coral)
                 .controlSize(.large)
-                .disabled(model.items.isEmpty || model.isCalculating)
+                .disabled(model.items.isEmpty || model.isCalculating || model.isWorking)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 11)
@@ -170,6 +171,7 @@ struct PermanentDeleteView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                     .help(L("Remove from list"))
+                    .disabled(model.isWorking)
                 }
                 .padding(.vertical, 6)
                 Divider().opacity(0.35)

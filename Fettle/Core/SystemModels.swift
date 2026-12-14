@@ -44,7 +44,7 @@ final class ExtensionsModel: ObservableObject {
     @Published var lastScan: Date?
 
     private var scanTask: Task<Void, Never>?
-    private let cancelFlag = CancelFlag()
+    private var cancelFlag = CancelFlag()
     private var toastTask: Task<Void, Never>?
 
     init(settings: AppSettings, ignoreList: IgnoreListStore) {
@@ -52,16 +52,21 @@ final class ExtensionsModel: ObservableObject {
         self.ignoreList = ignoreList
     }
 
-    func startScan() { scanTask = Task { await runScan() } }
+    func startScan() {
+        scanTask?.cancel()
+        scanTask = Task { await runScan() }
+    }
 
     func runScan() async {
-        cancelFlag.reset()
+        cancelFlag.cancel()
+        let flag = CancelFlag()
+        cancelFlag = flag
         isScanning = true
         progress = 0
         phase = L("Preparing…")
-        let flag = cancelFlag
         let relay = ScanProgressRelay { update in
             Task { @MainActor in
+                guard self.cancelFlag === flag, !flag.isCancelled, self.isScanning else { return }
                 self.progress = update.fraction
                 self.phase = update.message
             }
@@ -69,6 +74,7 @@ final class ExtensionsModel: ObservableObject {
         let result = await Task.detached(priority: .userInitiated) {
             ExtensionsScanner.scan(progress: { relay.send($0) }, cancelled: { flag.isCancelled })
         }.value
+        guard cancelFlag === flag else { return }
         guard !flag.isCancelled else {
             isScanning = false
             phase = L("Scan cancelled")
@@ -230,15 +236,19 @@ final class LoginItemsModel: ObservableObject {
         guard case .toggleLoginItem(let id, let enable) = request.action,
               let record = records.first(where: { $0.id == id }) else { return }
         confirmation = nil
-        let result = LoginItemsScanner.setEnabled(record, enabled: enable)
-        let itemResult = ItemResult(path: record.path ?? record.identifier, name: record.name, category: .loginItem, success: result.0, skipped: !result.0, message: result.0 ? nil : result.1, bytes: 0)
-        let outcome = OperationOutcome(title: L("Login item changed"), message: result.1, results: [itemResult], bytes: 0)
-        self.outcome = outcome
-        history.record(module: .loginItems, actionKey: enable ? "Enable" : "Disable", outcome: outcome)
-        SoundPlayer.playSuccess(enabled: settings.soundEnabled, name: settings.soundName)
         Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                LoginItemsScanner.setEnabled(record, enabled: enable)
+            }.value
+            let itemResult = ItemResult(path: record.path ?? record.identifier, name: record.name, category: .loginItem, success: result.0, skipped: !result.0, message: result.0 ? nil : result.1, bytes: 0)
+            let outcome = OperationOutcome(title: L("Login item changed"), message: result.1, results: [itemResult], bytes: 0)
+            self.outcome = outcome
+            self.history.record(module: .loginItems, actionKey: enable ? "Enable" : "Disable", outcome: outcome)
+            if result.0 {
+                SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
+            }
             try? await Task.sleep(nanoseconds: 500_000_000)
-            await runScan()
+            await self.runScan()
         }
     }
 
@@ -263,6 +273,7 @@ final class PermanentDeleteModel: ObservableObject {
 
     @Published var items: [ScanItem] = []
     @Published var isCalculating = false
+    @Published var isWorking = false
     @Published var confirmation: ConfirmationRequest?
     @Published var outcome: OperationOutcome?
     @Published var toast: String?
@@ -279,54 +290,63 @@ final class PermanentDeleteModel: ObservableObject {
     var totalBytes: Int64 { items.reduce(0) { $0 + $1.size } }
 
     func add(urls: [URL]) {
-        let existing = Set(items.map { $0.url.standardizedFileURL.path })
-        let unique = urls.filter { !existing.contains($0.standardizedFileURL.path) }
+        var seen = Set(items.map { $0.url.standardizedFileURL.path })
+        var unique: [URL] = []
+        for url in urls {
+            let standardized = url.standardizedFileURL
+            if seen.insert(standardized.path).inserted {
+                unique.append(standardized)
+            }
+        }
         guard !unique.isEmpty else { return }
         isCalculating = true
         Task {
-            var accepted: [ScanItem] = []
-            var refused: [String] = []
-            for url in unique {
-                let standardized = url.standardizedFileURL
-                if !FileSafety.isPathAllowed(standardized, scope: .permanentDelete) {
-                    refused.append("\(PathDisplay.short(standardized.path)) — \(L("This location is protected"))")
-                    continue
-                }
-                if FileSafety.isSymbolicLink(standardized) {
-                    let info = FileSafety.lstatInfo(standardized)
+            let processed = await Task.detached(priority: .userInitiated) { () -> ([ScanItem], [String]) in
+                var accepted: [ScanItem] = []
+                var refused: [String] = []
+                for standardized in unique {
+                    if !FileSafety.isPathAllowed(standardized, scope: .permanentDelete) {
+                        refused.append("\(PathDisplay.short(standardized.path)) — \(L("This location is protected"))")
+                        continue
+                    }
+                    if FileSafety.isSymbolicLink(standardized) {
+                        let info = FileSafety.lstatInfo(standardized)
+                        var item = ScanItem.make(
+                            url: standardized,
+                            category: .largeFile,
+                            size: info.size,
+                            fingerprint: FileFingerprint(size: info.size, modified: info.modified, isDirectory: false),
+                            location: PathDisplay.short(standardized.deletingLastPathComponent().path),
+                            detail: L("Symbolic links are removed as links. Their targets are never followed."),
+                            scope: .permanentDelete
+                        )
+                        item.name = standardized.lastPathComponent
+                        accepted.append(item)
+                        continue
+                    }
+                    guard let fingerprint = FileSafety.fingerprint(of: standardized) else {
+                        refused.append("\(PathDisplay.short(standardized.path)) — \(L("Permission denied"))")
+                        continue
+                    }
                     var item = ScanItem.make(
                         url: standardized,
                         category: .largeFile,
-                        size: info.size,
-                        fingerprint: FileFingerprint(size: info.size, modified: info.modified, isDirectory: false),
+                        size: fingerprint.size,
+                        fingerprint: fingerprint,
                         location: PathDisplay.short(standardized.deletingLastPathComponent().path),
-                        detail: L("Symbolic links are removed as links. Their targets are never followed."),
+                        detail: fingerprint.isDirectory ? L("Folders are removed with their contents.") : nil,
                         scope: .permanentDelete
                     )
                     item.name = standardized.lastPathComponent
                     accepted.append(item)
-                    continue
                 }
-                guard let fingerprint = FileSafety.fingerprint(of: standardized) else {
-                    refused.append("\(PathDisplay.short(standardized.path)) — \(L("Permission denied"))")
-                    continue
-                }
-                var item = ScanItem.make(
-                    url: standardized,
-                    category: .largeFile,
-                    size: fingerprint.size,
-                    fingerprint: fingerprint,
-                    location: PathDisplay.short(standardized.deletingLastPathComponent().path),
-                    detail: fingerprint.isDirectory ? L("Folders are removed with their contents.") : nil,
-                    scope: .permanentDelete
-                )
-                item.name = standardized.lastPathComponent
-                accepted.append(item)
-            }
-            self.items.append(contentsOf: accepted)
-            self.refusals = refused
+                return (accepted, refused)
+            }.value
+            let existingIDs = Set(self.items.map(\.id))
+            self.items.append(contentsOf: processed.0.filter { !existingIDs.contains($0.id) })
+            self.refusals = processed.1
             self.isCalculating = false
-            if !refused.isEmpty { self.toast(L("This location is protected")) }
+            if !processed.1.isEmpty { self.toast(L("This location is protected")) }
         }
     }
 
@@ -359,18 +379,22 @@ final class PermanentDeleteModel: ObservableObject {
     }
 
     func performConfirmed(_ request: ConfirmationRequest) {
-        guard case .permanentDelete = request.action else { return }
+        guard case .permanentDelete = request.action, !isWorking else { return }
         confirmation = nil
+        isWorking = true
         let chosen = request.items
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
                 FileSafety.permanentlyDelete(chosen)
             }.value
+            self.isWorking = false
             self.outcome = outcome
             let succeeded = Set(outcome.results.filter { $0.success }.map { $0.path })
             self.items.removeAll { succeeded.contains($0.path) }
             self.history.record(module: .permanentDelete, actionKey: "Permanent Delete", outcome: outcome, movedToTrash: false)
-            SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
+            if outcome.successCount > 0 {
+                SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
+            }
             if outcome.failureCount > 0 { self.toast(L("Some items could not be deleted")) }
         }
     }

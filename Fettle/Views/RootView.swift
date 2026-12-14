@@ -11,7 +11,9 @@ struct RootView: View {
             SidebarView()
                 .frame(width: 242)
             VStack(spacing: 0) {
-                DetailSearchBar(prompt: searchPrompt)
+                if moduleSupportsSearch {
+                    DetailSearchBar(prompt: searchPrompt)
+                }
                 ModuleDetailView()
                     .background(Palette.background(scheme))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -49,6 +51,10 @@ struct RootView: View {
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
+    }
+
+    private var moduleSupportsSearch: Bool {
+        ![ModuleID.health, .power, .permanentDelete].contains(app.selectedModule)
     }
 
     private var searchPrompt: String {

@@ -254,10 +254,8 @@ enum VersionOrder {
 
 enum MacOSVersion {
     static var current: String {
-        ProcessInfo.processInfo.operatingSystemVersionString
-            .replacingOccurrences(of: "Version ", with: "")
-            .replacingOccurrences(of: " (", with: " ")
-            .components(separatedBy: " ").first ?? "14.0"
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
     }
 
     static func isAtLeast(_ required: String) -> Bool {

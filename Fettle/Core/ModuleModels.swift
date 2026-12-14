@@ -208,8 +208,10 @@ class BaseScanModel: ObservableObject {
         }
         selectedIDs = Set(remainingFailed)
         history.record(module: module, actionKey: actionKey, outcome: outcome, movedToTrash: movedToTrash)
-        SoundPlayer.playSuccess(enabled: settings.soundEnabled, name: settings.soundName)
-        if outcome.successCount == 0 && outcome.failureCount > 0 {
+        if outcome.successCount > 0 {
+            SoundPlayer.playSuccess(enabled: settings.soundEnabled, name: settings.soundName)
+        }
+        if outcome.failureCount > 0 {
             toast(L("Some items could not be removed"))
         }
     }
@@ -279,6 +281,8 @@ final class DiskCleanupModel: BaseScanModel {
     func startExternalScan(_ volume: VolumeInfo) {
         mode = .external
         externalVolume = volume
+        report = nil
+        selectedIDs = []
         startScan()
     }
 
@@ -287,6 +291,8 @@ final class DiskCleanupModel: BaseScanModel {
         largeFileRoot = root
         minimumSizeMB = minimumMB
         extraRoots = [root]
+        report = nil
+        selectedIDs = []
         startScan()
     }
 
@@ -295,6 +301,8 @@ final class DiskCleanupModel: BaseScanModel {
         externalVolume = nil
         largeFileRoot = nil
         extraRoots = []
+        report = nil
+        selectedIDs = []
         startScan()
     }
 
@@ -307,6 +315,10 @@ final class DiskCleanupModel: BaseScanModel {
             let chosen = selectedItems()
             guard !chosen.isEmpty else {
                 toast(L("Select at least one item first."))
+                return
+            }
+            guard chosen.allSatisfy({ $0.isExternal }) else {
+                toast(L("Outside approved folders"))
                 return
             }
             confirmation = ConfirmationRequest(
@@ -327,11 +339,13 @@ final class DiskCleanupModel: BaseScanModel {
     override func performConfirmed(_ request: ConfirmationRequest) {
         if case .deleteExternalTrash = request.action {
             confirmation = nil
+            let items = request.items.filter { $0.isExternal }
+            guard !items.isEmpty else { return }
             isWorking = true
-            let items = request.items
+            let ignore = ignoreList.paths
             Task {
                 let outcome = await Task.detached(priority: .userInitiated) {
-                    FileSafety.permanentlyDelete(items)
+                    FileSafety.permanentlyDelete(items, ignoreList: ignore)
                 }.value
                 self.isWorking = false
                 self.apply(outcome, actionKey: "Permanent Delete", movedToTrash: false)

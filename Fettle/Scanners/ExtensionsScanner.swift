@@ -103,7 +103,8 @@ enum ExtensionsScanner {
         }
         var records: [ExtensionRecord] = []
         var category = ""
-        for line in run.stdout.components(separatedBy: .newlines) {
+        for rawLine in run.stdout.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("---") {
                 if let id = trimmed.split(separator: " ").dropFirst().first {
@@ -114,9 +115,11 @@ enum ExtensionsScanner {
             if trimmed.isEmpty || trimmed.hasPrefix("enabled\t") || trimmed.contains("extension(s)") {
                 continue
             }
-            let parts = trimmed.components(separatedBy: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+            // Split before trimming whitespace so blank enabled/active columns
+            // separated by leading tabs stay in their original column slots.
+            let parts = line.components(separatedBy: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count >= 4 else { continue }
-            let team = parts.count > 2 ? parts[2] : ""
+            let team = parts[2]
             let bundleAndVersion = parts[3]
             guard let bundleID = bundleAndVersion.split(separator: " ").first.map(String.init) else { continue }
             var version = ""
@@ -145,40 +148,67 @@ enum ExtensionsScanner {
     // MARK: Safari app extensions via pluginkit
 
     static func scanSafariExtensions(notes: inout [String]) -> [ExtensionRecord] {
-        let run = Shell.run(FsTool.pluginkitPath, ["-m", "-v"], timeout: 15)
-        guard run.succeeded else {
+        let safariPoints = [
+            "com.apple.Safari.web-extension",
+            "com.apple.Safari.extension",
+            "com.apple.Safari.content-blocker"
+        ]
+        var records: [ExtensionRecord] = []
+        var seenIDs = Set<String>()
+        var anySucceeded = false
+        for point in safariPoints {
+            let run = Shell.run(FsTool.pluginkitPath, ["-m", "-v", "-p", point], timeout: 15)
+            guard run.succeeded else { continue }
+            anySucceeded = true
+            for line in run.stdout.components(separatedBy: .newlines) {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.isEmpty else { continue }
+                let enabled: Bool?
+                let body: String
+                if trimmed.hasPrefix("+") {
+                    enabled = true
+                    body = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+                } else if trimmed.hasPrefix("-") {
+                    enabled = false
+                    body = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+                } else {
+                    enabled = nil
+                    body = trimmed
+                }
+                let parts = body.components(separatedBy: "\t")
+                let first = parts.first ?? body
+                let tokens = first.split(separator: " ").map(String.init)
+                guard let identifier = tokens.first, identifier.contains(".") else { continue }
+                guard seenIDs.insert(identifier).inserted else { continue }
+                var path: String?
+                if let range = body.range(of: #"/[^\t]+\.appex"#, options: .regularExpression) ?? body.range(of: #"/[^\t]+\.app"#, options: .regularExpression) {
+                    path = String(body[range])
+                }
+                let version = first.range(of: #"\(([^)]+)\)"#, options: .regularExpression).map { String(first[$0]).trimmingCharacters(in: CharacterSet(charactersIn: "()")) } ?? ""
+                let name = identifier.split(separator: ".").last.map(String.init) ?? identifier
+                let provider: String = {
+                    if let path, let appComponent = path.components(separatedBy: "/").last(where: { $0.hasSuffix(".app") }) {
+                        return String(appComponent.dropLast(4))
+                    }
+                    return "Safari"
+                }()
+                records.append(ExtensionRecord(
+                    id: "safari|\(identifier)",
+                    name: name,
+                    provider: provider,
+                    host: "Safari",
+                    version: version,
+                    enabled: enabled,
+                    kind: .safari,
+                    path: path,
+                    managementURL: "safari",
+                    note: L("System-managed")
+                ))
+            }
+        }
+        if !anySucceeded {
             notes.append(L("Safari data needs permission"))
             return scanSafariAppExtensions(notes: &notes)
-        }
-        var records: [ExtensionRecord] = []
-        for line in run.stdout.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("+") || trimmed.hasPrefix("-") else { continue }
-            let enabled = trimmed.hasPrefix("+")
-            let body = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
-            guard body.lowercased().contains("safari") else { continue }
-            let parts = body.components(separatedBy: "\t")
-            let first = parts.first ?? body
-            let tokens = first.split(separator: " ").map(String.init)
-            guard let identifier = tokens.first else { continue }
-            var path: String?
-            if let range = body.range(of: #"/[^\t]+\.appex"#, options: .regularExpression) ?? body.range(of: #"/[^\t]+\.app"#, options: .regularExpression) {
-                path = String(body[range])
-            }
-            let version = first.range(of: #"\(([^)]+)\)"#, options: .regularExpression).map { String(first[$0]).trimmingCharacters(in: CharacterSet(charactersIn: "()")) } ?? ""
-            let name = identifier.split(separator: ".").last.map(String.init) ?? identifier
-            records.append(ExtensionRecord(
-                id: "safari|\(identifier)",
-                name: name,
-                provider: path?.components(separatedBy: "/").dropLast().last ?? "Safari",
-                host: "Safari",
-                version: version,
-                enabled: enabled,
-                kind: .safari,
-                path: path,
-                managementURL: "safari",
-                note: L("System-managed")
-            ))
         }
         if records.isEmpty {
             return scanSafariAppExtensions(notes: &notes)
@@ -347,10 +377,12 @@ enum ExtensionsScanner {
                 guard type == "extension" else { continue }
                 let id = (addon["id"] as? String) ?? ""
                 guard !id.isEmpty else { continue }
-                let name = (addon["name"] as? String) ?? id
+                let defaultLocale = addon["defaultLocale"] as? [String: Any]
+                let name = (defaultLocale?["name"] as? String) ?? (addon["name"] as? String) ?? id
                 let version = (addon["version"] as? String) ?? ""
                 let active = addon["active"] as? Bool
                 let location = (addon["location"] as? String) ?? ""
+                let filePath = (addon["path"] as? String) ?? (addon["descriptor"] as? String)
                 records.append(ExtensionRecord(
                     id: "firefox|\(profile.lastPathComponent)|\(id)",
                     name: name,
@@ -359,7 +391,7 @@ enum ExtensionsScanner {
                     version: version,
                     enabled: active,
                     kind: .firefox,
-                    path: location.isEmpty ? nil : location,
+                    path: (filePath?.isEmpty == false) ? filePath : nil,
                     managementURL: "about:addons",
                     note: location
                 ))

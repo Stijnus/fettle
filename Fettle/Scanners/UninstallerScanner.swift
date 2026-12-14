@@ -39,12 +39,17 @@ enum UninstallerScanner {
         let appURLs = discoverApps(in: scanRoots, skipped: &skipped, cancelled: cancelled)
         let total = max(1, appURLs.count)
         let installedIDs = Set(appURLs.compactMap { FileSafety.appBundleInfo(at: $0)?.id })
+        let ownBundlePath = FileSafety.canonicalPath(Bundle.main.bundleURL.standardizedFileURL.path)
+        let ownBundleID = Bundle.main.bundleIdentifier?.lowercased()
 
         for (index, url) in appURLs.enumerated() {
             if cancelled() { break }
             progress(ScanProgress(fraction: 0.05 + 0.8 * Double(index) / Double(total), message: L("Scanning %@…", url.deletingPathExtension().lastPathComponent)))
             guard let info = FileSafety.appBundleInfo(at: url) else {
                 skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Could not read this app"), category: .app))
+                continue
+            }
+            if FileSafety.canonicalPath(url.standardizedFileURL.path) == ownBundlePath || info.id.lowercased() == ownBundleID {
                 continue
             }
             let fingerprint = appFingerprint(url)
@@ -169,17 +174,23 @@ enum UninstallerScanner {
     static func sharedContainerNames(for bundleID: String, appName: String, installedIDs: Set<String>) -> [String] {
         let groupRoot = AppPaths.groupContainers
         let children = FileSafety.children(of: groupRoot)
-        let vendorPrefix = bundleID.split(separator: ".").prefix(2).joined(separator: ".")
+        let vendorPrefix = bundleID.split(separator: ".").prefix(2).joined(separator: ".").lowercased()
+        let hasSiblingVendorApp = !vendorPrefix.isEmpty && installedIDs.contains {
+            let lower = $0.lowercased()
+            return lower != bundleID.lowercased() && lower.hasPrefix(vendorPrefix + ".")
+        }
+        let compactName = appName.lowercased().replacingOccurrences(of: " ", with: "")
         var names: [String] = []
         for url in children {
             let name = url.lastPathComponent
-            if name.contains(bundleID) || name.lowercased().contains(appName.lowercased().replacingOccurrences(of: " ", with: "")) {
+            let lowerName = name.lowercased()
+            if lowerName.contains(bundleID.lowercased()) || (compactName.count >= 4 && lowerName.contains(compactName)) {
                 names.append(name)
                 continue
             }
             // A group container likely shared by several apps is only noted when
             // another installed app also names its vendor prefix.
-            if !vendorPrefix.isEmpty && name.lowercased().contains(vendorPrefix.lowercased()) {
+            if hasSiblingVendorApp && lowerName.contains(vendorPrefix + ".") {
                 names.append(name)
             }
         }
@@ -207,12 +218,19 @@ enum UninstallerScanner {
     // MARK: Leftovers from removed apps
 
     static func scanRemovedAppLeftovers(
+        extraFolders: [String] = [],
         ignoreList: [String],
         progress: @escaping @Sendable (ScanProgress) -> Void,
         cancelled: @escaping @Sendable () -> Bool
     ) -> ScanReport {
         progress(ScanProgress(fraction: 0.2, message: L("Looking for %@…", L("Leftovers from removed apps"))))
-        let options = MaintenanceScanner.Options(includeAliases: false, includeLaunchAgents: false)
+        let extraRoots = extraFolders.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+        let options = MaintenanceScanner.Options(
+            includeAliases: false,
+            includeLaunchAgents: false,
+            includeBrokenPreferences: false,
+            extraAppRoots: extraRoots
+        )
         let report = MaintenanceScanner.scan(
             options: options,
             ignoreList: ignoreList,

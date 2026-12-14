@@ -16,6 +16,7 @@ final class PrivacyModel: ObservableObject {
     @Published var progress: Double = 0
     @Published var phase: String = ""
     @Published var selectedIDs: Set<String> = []
+    @Published var categoryFilter: ItemCategory?
     @Published var confirmation: ConfirmationRequest?
     @Published var outcome: OperationOutcome?
     @Published var toast: String?
@@ -42,10 +43,12 @@ final class PrivacyModel: ObservableObject {
         items.filter { selectedIDs.contains($0.id) && isSelectable($0) }
     }
 
-    func filteredItems(query: String) -> [ScanItem] {
+    func filteredItems(query: String, category: ItemCategory? = nil) -> [ScanItem] {
+        let activeCategory = category ?? categoryFilter
+        let scoped = activeCategory == nil ? items : items.filter { $0.category == activeCategory }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return items }
-        return items.filter {
+        guard !trimmed.isEmpty else { return scoped }
+        return scoped.filter {
             $0.name.localizedCaseInsensitiveContains(trimmed)
                 || $0.path.localizedCaseInsensitiveContains(trimmed)
                 || $0.location.localizedCaseInsensitiveContains(trimmed)
@@ -111,8 +114,8 @@ final class PrivacyModel: ObservableObject {
         if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) } else { selectedIDs.insert(item.id) }
     }
 
-    func selectAll(query: String) {
-        selectedIDs = Set(filteredItems(query: query).filter { isSelectable($0) }.map { $0.id })
+    func selectAll(query: String, category: ItemCategory? = nil) {
+        selectedIDs = Set(filteredItems(query: query, category: category).filter { isSelectable($0) }.map { $0.id })
     }
 
     func requestClear() {
@@ -147,12 +150,23 @@ final class PrivacyModel: ObservableObject {
         let ignore = ignoreList.paths
         let chosen = request.items
         Task {
+            let before = FileSafety.freeSpace()
             var results: [ItemResult] = []
-            let ordered = chosen.sorted { lhs, rhs in
-                if lhs.category == .downloadHistory && rhs.category != .downloadHistory { return true }
-                if rhs.category == .downloadHistory && lhs.category != .downloadHistory { return false }
-                return lhs.path < rhs.path
-            }
+            // If Chromium browsing history (the History SQLite file) is being trashed
+            // in the same batch as download history on the same file, avoid mutating
+            // the file with SQLite first (which would trip FileSafety's .changed check).
+            let trashedHistoryPaths = Set(
+                chosen.filter { $0.category == .browsingHistory && !PrivacyScanner.isFirefoxHistory($0) }.map(\.path)
+            )
+            let deferredDownloads = chosen.filter { $0.category == .downloadHistory && trashedHistoryPaths.contains($0.path) }
+            let ordered = chosen
+                .filter { !($0.category == .downloadHistory && trashedHistoryPaths.contains($0.path)) }
+                .sorted { lhs, rhs in
+                    if lhs.category == .downloadHistory && rhs.category != .downloadHistory { return true }
+                    if rhs.category == .downloadHistory && lhs.category != .downloadHistory { return false }
+                    return lhs.path < rhs.path
+                }
+            var trashedPathsSucceeded = Set<String>()
             for item in ordered {
                 if item.category == .downloadHistory {
                     results.append(await Task.detached(priority: .userInitiated) {
@@ -174,9 +188,19 @@ final class PrivacyModel: ObservableObject {
                 let outcome = await Task.detached(priority: .userInitiated) {
                     FileSafety.moveToTrash([item], scope: .privacy, ignoreList: ignore)
                 }.value
+                for res in outcome.results where res.success {
+                    trashedPathsSucceeded.insert(res.path)
+                }
                 results.append(contentsOf: outcome.results)
             }
-            let before = FileSafety.freeSpace()
+            for item in deferredDownloads {
+                let historyResult = results.first { $0.path == item.path && $0.category == .browsingHistory }
+                if trashedPathsSucceeded.contains(item.path) {
+                    results.append(ItemResult(path: item.path, name: item.name, category: .downloadHistory, success: true, message: L("Downloaded files were kept."), bytes: 0))
+                } else {
+                    results.append(ItemResult(path: item.path, name: item.name, category: .downloadHistory, success: false, skipped: historyResult?.skipped ?? true, message: historyResult?.message, bytes: 0))
+                }
+            }
             let combined = OperationOutcome(
                 title: L("Browser data cleared"),
                 message: L("Selected browser data was cleared. You may need to sign in to websites again."),
@@ -187,14 +211,19 @@ final class PrivacyModel: ObservableObject {
             )
             self.isWorking = false
             self.outcome = combined
-            let succeeded = Set(results.filter { $0.success }.map { $0.path })
+            let succeededKeys = Set(results.filter { $0.success }.map { "\($0.category?.rawValue ?? "")|\($0.path)" })
             if var current = self.report {
-                current.items.removeAll { succeeded.contains($0.path) }
+                current.items.removeAll { item in
+                    let key = "\(item.category.rawValue)|\(item.path)"
+                    return succeededKeys.contains(key) || trashedPathsSucceeded.contains(item.path)
+                }
                 self.report = current
             }
-            self.selectedIDs = []
+            self.selectedIDs.formIntersection(Set(self.items.map(\.id)))
             self.history.record(module: .privacy, actionKey: "Clear browser data", outcome: combined)
-            SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
+            if combined.successCount > 0 {
+                SoundPlayer.playSuccess(enabled: self.settings.soundEnabled, name: self.settings.soundName)
+            }
             if combined.failureCount > 0 { self.toast(L("One or more browser files could not be cleared. Quit the browser and try again.")) }
         }
     }

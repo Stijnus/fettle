@@ -140,9 +140,9 @@ final class SecurityModel: ObservableObject {
     }
 
     func refreshNetwork() async {
-        guard var current = snapshot, !isReading else { return }
+        guard snapshot != nil, !isReading else { return }
         let network = await Task.detached(priority: .utility) { SecurityReader.readNetwork() }.value
-        guard network.error == nil else { return }
+        guard network.error == nil, var current = snapshot, !isReading else { return }
         noteListeners(network.listeners)
         current.listeners = network.listeners
         current.connections = network.connections

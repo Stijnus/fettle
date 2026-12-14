@@ -194,7 +194,7 @@ enum PrivacyScanner {
         items += add(file: container.appendingPathComponent("Library/Cookies/Cookies.binarycookies"), category: .cookies, browser: .safari, profile: "Safari", running: running, location: safariLocation, detail: L("Cookies and site data sign you out"), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
         items += add(file: AppPaths.safariCaches, category: .browserCache, browser: .safari, profile: "Safari", running: running, location: safariLocation, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
         items += add(file: AppPaths.caches.appendingPathComponent("com.apple.Safari.SafeBrowsing"), category: .browserCache, browser: .safari, profile: "Safari", running: running, location: safariLocation, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
-        for name in ["LocalStorage", "Databases", "WebsiteData"] {
+        for name in ["LocalStorage", "WebsiteData"] {
             items += add(file: root.appendingPathComponent(name), category: .websiteData, browser: .safari, profile: "Safari", running: running, location: safariLocation, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
         }
         let hasProfile = !items.isEmpty || FileManager.default.fileExists(atPath: root.path) || FileManager.default.fileExists(atPath: container.path)
@@ -344,7 +344,7 @@ enum PrivacyScanner {
             scope: .privacy
         )
         item.isRunningApp = running
-        if category == .browsingHistory || category == .cookies || category == .websiteData {
+        if category == .browsingHistory || category == .cookies || category == .websiteData || category == .downloadHistory {
             item.isProtected = running
         }
         // The download-history row shares a database file with history. Keep a
@@ -436,7 +436,7 @@ enum PrivacyScanner {
         }
         let sql = "PRAGMA busy_timeout=3000; BEGIN; DELETE FROM moz_historyvisits; DELETE FROM moz_inputhistory; DELETE FROM moz_places WHERE foreign_count = 0 AND id NOT IN (SELECT fk FROM moz_bookmarks WHERE fk IS NOT NULL); COMMIT;"
         let run = Shell.run(FsTool.sqlitePath, [item.path, sql], timeout: 12)
-        return ItemResult(path: item.path, name: item.name, category: item.category, success: run.succeeded, skipped: !run.succeeded, message: run.succeeded ? nil : run.stderr, bytes: 0)
+        return ItemResult(path: item.path, name: item.name, category: item.category, success: run.succeeded, skipped: false, message: run.succeeded ? nil : run.stderr, bytes: 0)
     }
 
     // MARK: Clearing download history
@@ -453,25 +453,22 @@ enum PrivacyScanner {
         }
         switch browser {
         case .chrome, .edge, .opera:
-            let statements = [
+            // Clear optional auxiliary tables best-effort, then require the
+            // primary `downloads` table delete to succeed.
+            let auxiliary = [
                 "PRAGMA busy_timeout=3000; DELETE FROM downloads_url_chains;",
-                "PRAGMA busy_timeout=3000; DELETE FROM downloads_slices;",
-                "PRAGMA busy_timeout=3000; DELETE FROM downloads;"
+                "PRAGMA busy_timeout=3000; DELETE FROM downloads_slices;"
             ]
-            var success = false
-            for statement in statements {
-                let run = Shell.run(FsTool.sqlitePath, [item.path, statement], timeout: 12)
-                if run.succeeded { success = true }
+            for statement in auxiliary {
+                _ = Shell.run(FsTool.sqlitePath, [item.path, statement], timeout: 12)
             }
-            if !success {
-                let fallback = Shell.run(FsTool.sqlitePath, [item.path, "PRAGMA busy_timeout=3000; DELETE FROM downloads;"], timeout: 12)
-                success = fallback.succeeded
-            }
-            return ItemResult(path: item.path, name: item.name, category: item.category, success: success, skipped: !success, message: success ? nil : L("One or more browser files could not be cleared. Quit the browser and try again."), bytes: 0)
+            let primary = Shell.run(FsTool.sqlitePath, [item.path, "PRAGMA busy_timeout=3000; DELETE FROM downloads;"], timeout: 12)
+            let success = primary.succeeded
+            return ItemResult(path: item.path, name: item.name, category: item.category, success: success, skipped: false, message: success ? nil : (primary.stderr.isEmpty ? L("One or more browser files could not be cleared. Quit the browser and try again.") : primary.stderr), bytes: 0)
         case .firefox:
             let sql = "PRAGMA busy_timeout=3000; DELETE FROM moz_annos WHERE anno_attribute_id IN (SELECT id FROM moz_anno_attributes WHERE name LIKE 'downloads/%');"
             let run = Shell.run(FsTool.sqlitePath, [item.path, sql], timeout: 12)
-            return ItemResult(path: item.path, name: item.name, category: item.category, success: run.succeeded, skipped: !run.succeeded, message: run.succeeded ? nil : run.stderr, bytes: 0)
+            return ItemResult(path: item.path, name: item.name, category: item.category, success: run.succeeded, skipped: false, message: run.succeeded ? nil : run.stderr, bytes: 0)
         case .safari:
             guard let data = try? Data(contentsOf: item.url),
                   let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) else {

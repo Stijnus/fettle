@@ -5,6 +5,8 @@ import UserNotifications
 struct SettingsView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var settings: AppSettings
+    @ObservedObject var ignoreListStore: IgnoreListStore
+    @ObservedObject var activityHistory: HealthHistoryStore
     @Environment(\.colorScheme) private var scheme
     @State private var tab: SettingsTab = .general
     @State private var notificationDenied = false
@@ -16,6 +18,8 @@ struct SettingsView: View {
     init(app: AppModel, initialTab: SettingsTab = .general) {
         self._app = ObservedObject(wrappedValue: app)
         self._settings = ObservedObject(wrappedValue: app.settings)
+        self._ignoreListStore = ObservedObject(wrappedValue: app.ignoreList)
+        self._activityHistory = ObservedObject(wrappedValue: app.health.activity)
         self._tab = State(initialValue: initialTab)
     }
 
@@ -131,6 +135,9 @@ struct SettingsView: View {
                 app.ignoreList.clear()
                 app.history.clear()
                 app.health.clearActivity()
+                app.uninstaller.appFolders = []
+                app.disk.minimumSizeMB = Int64(settings.largeFileThresholdMB)
+                Task { await app.updateNotificationSchedule(requestAuthorization: false) }
             }
         } message: {
             Text(L("This clears preferences, the ignore list, cleanup history and activity history."))
@@ -225,7 +232,7 @@ struct SettingsView: View {
                         Button(L("Clear Activity History…")) { showClearActivity = true }
                             .buttonStyle(.borderless)
                             .font(.system(size: 9.5))
-                            .disabled(app.health.activity.samples.isEmpty)
+                            .disabled(activityHistory.samples.isEmpty)
                     }
                 }
             }
@@ -299,7 +306,7 @@ struct SettingsView: View {
             settingsCard {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L("Menu bar privacy")).font(.system(size: 11, weight: .semibold))
-                    Text(L("The menu bar shows the same local readings as Mac Health. Nothing is sent anywhere, and no process names are shown there."))
+                    Text(L("The menu bar shows the same local readings as Mac Health. Nothing is sent anywhere, and no process names appear in the menu bar itself."))
                         .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -315,13 +322,13 @@ struct SettingsView: View {
                 Button(L("Add File…")) { addIgnoreFile() }
                     .buttonStyle(.bordered)
                 Spacer()
-                if !app.ignoreList.paths.isEmpty {
-                    Button(L("Clear")) { app.ignoreList.clear() }
+                if !ignoreListStore.paths.isEmpty {
+                    Button(L("Clear")) { ignoreListStore.clear() }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                 }
             }
-            if app.ignoreList.paths.isEmpty {
+            if ignoreListStore.paths.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "eye.slash").font(.system(size: 24, weight: .light)).foregroundStyle(.tertiary)
                     Text(L("Ignore list is empty.")).font(.system(size: 12, weight: .medium))
@@ -332,13 +339,13 @@ struct SettingsView: View {
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.03)))
             } else {
                 VStack(spacing: 0) {
-                    ForEach(app.ignoreList.paths, id: \.self) { path in
+                    ForEach(ignoreListStore.paths, id: \.self) { path in
                         HStack(spacing: 8) {
                             Image(systemName: "folder").font(.system(size: 10)).foregroundStyle(Palette.accent)
                             Text(PathDisplay.short(path)).font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                             Spacer()
                             Button {
-                                app.ignoreList.remove(path)
+                                ignoreListStore.remove(path)
                             } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                             }
@@ -543,6 +550,7 @@ struct SettingsView: View {
                         }
                         Spacer()
                         Button {
+                            app.showMainWindow()
                             app.select(.updater)
                             app.updater.startScan()
                         } label: {

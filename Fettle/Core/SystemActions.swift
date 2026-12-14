@@ -156,6 +156,10 @@ enum UpdateChecker {
             guard publicKey.isValidSignature(signatureData, for: Data(payload.utf8)) else {
                 return .invalidSignature
             }
+            guard let downloadURL = URL(string: feed.url),
+                  ["https", "http"].contains(downloadURL.scheme?.lowercased() ?? "") else {
+                return .invalidFeed("Unsupported download URL scheme")
+            }
             if isNewer(feed.version, than: currentVersion) {
                 return .available(feed)
             }
@@ -168,15 +172,7 @@ enum UpdateChecker {
     }
 
     static func isNewer(_ candidate: String, than current: String) -> Bool {
-        let left = candidate.split(separator: ".").map { Int($0) ?? 0 }
-        let right = current.split(separator: ".").map { Int($0) ?? 0 }
-        let count = max(left.count, right.count)
-        for index in 0..<count {
-            let lhs = index < left.count ? left[index] : 0
-            let rhs = index < right.count ? right[index] : 0
-            if lhs != rhs { return lhs > rhs }
-        }
-        return false
+        VersionOrder.isNewer(candidate, than: current)
     }
 }
 
@@ -236,10 +232,11 @@ final class NotificationService {
     }
 
     func notifyTrashSize(bytes: Int64, thresholdMB: Int) {
-        guard bytes > Int64(thresholdMB) * 1_000_000 else { return }
+        let thresholdBytes = Int64(thresholdMB) * 1_000_000
+        guard bytes > thresholdBytes else { return }
         let content = UNMutableNotificationContent()
         content.title = L("Trash reminder")
-        content.body = L("Your Trash is larger than %@. Review it in Disk Cleanup.", Fmt.bytes(bytes))
+        content.body = L("Your Trash is larger than %@. Review it in Disk Cleanup.", Fmt.bytes(thresholdBytes))
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false)
         center.add(UNNotificationRequest(identifier: "fettle.trash.now", content: content, trigger: trigger))

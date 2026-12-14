@@ -66,12 +66,15 @@ enum PowerReader {
                         percent = String(line[percentRange])
                     }
                     let parts = line.components(separatedBy: ";").map { $0.trimmingCharacters(in: .whitespaces) }
-                    if let range = line.range(of: #"\d{1,2}:\d{2}"#, options: .regularExpression) {
+                    if parts.contains("charged") {
+                        remaining = L("Charged")
+                    } else if let range = line.range(of: #"\d{1,2}:\d{2}"#, options: .regularExpression), String(line[range]) != "0:00" {
                         remaining = L("%@ remaining", String(line[range]))
                     } else if let state = parts.firstIndex(of: "charging"), parts.indices.contains(state + 1) {
-                        remaining = parts[state + 1]
-                    } else if parts.contains("charged") {
-                        remaining = L("Charged")
+                        let cleaned = parts[state + 1]
+                            .replacingOccurrences(of: #"\s*present:\s*\w+.*$"#, with: "", options: .regularExpression)
+                            .trimmingCharacters(in: .whitespaces)
+                        remaining = cleaned.isEmpty ? L("Charging") : cleaned
                     } else if parts.contains("discharging") {
                         remaining = L("On battery")
                     }
@@ -130,11 +133,20 @@ enum PowerReader {
     static func formatValue(key: String, value: String) -> String {
         if key == "hibernatefile" { return value }
         if let int = Int(value) {
-            if ["sleep", "displaysleep", "disksleep", "standbydelaylow", "standbydelayhigh", "autopoweroffdelay", "highstandbythreshold"].contains(key) {
+            if ["sleep", "displaysleep", "disksleep"].contains(key) {
                 if int == 0 { return L("Never") }
                 if int < 60 { return L("%d minutes", int) }
                 if int % 60 == 0 { return L("%d hours", int / 60) }
                 return L("%d minutes", int)
+            }
+            if ["standbydelaylow", "standbydelayhigh", "autopoweroffdelay"].contains(key) {
+                if int == 0 { return L("Never") }
+                if int % 3_600 == 0 { return L("%d hours", int / 3_600) }
+                if int >= 60 { return L("%d minutes", int / 60) }
+                return "\(int) s"
+            }
+            if key == "highstandbythreshold" {
+                return "\(int)%"
             }
             if ["powernap", "standby", "womp", "tcpkeepalive", "ttyskeepawake", "lessbright", "autopoweroff", "lowpowermode", "networkoversleep"].contains(key) {
                 return int == 0 ? L("Off") : L("On")

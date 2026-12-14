@@ -154,9 +154,13 @@ enum DiskCleanupScanner {
             }
         ) else { return [] }
 
+        let diagnosticReportsPath = AppPaths.diagnosticReports.standardizedFileURL.path
         for case let url as URL in enumerator {
             if cancelled() || items.count > 2_000 { break }
-            if url.path.contains("/DiagnosticReports") { continue }
+            if FileSafety.isInside(url.standardizedFileURL.path, root: diagnosticReportsPath) {
+                enumerator.skipDescendants()
+                continue
+            }
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey, .totalFileAllocatedSizeKey])
             if values?.isSymbolicLink == true {
                 enumerator.skipDescendants()
@@ -259,7 +263,7 @@ enum DiskCleanupScanner {
                     size: fingerprint.size,
                     fingerprint: fingerprint,
                     location: PathDisplay.short(root.path),
-                    detail: L("Older than 1 day"),
+                    detail: L("Older than %d days", Int(temporaryAgeDays)),
                     scope: .diskCleanup
                 ))
             }
@@ -367,7 +371,7 @@ enum DiskCleanupScanner {
                 size: fingerprint.size,
                 fingerprint: fingerprint,
                 location: PathDisplay.short(root.path),
-                detail: L("Older than 1 day"),
+                detail: L("Older than %d days", Int(temporaryAgeDays)),
                 scope: .diskCleanup
             ))
         }
@@ -414,14 +418,19 @@ enum DiskCleanupScanner {
                 continue
             }
             if values?.isDirectory == true {
+                if isIgnored(url, ignoreList) {
+                    enumerator.skipDescendants()
+                    skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .largeFile))
+                    continue
+                }
                 let name = url.lastPathComponent
-                let protected: Set<String> = ["Library", ".Trashes", ".Spotlight-V100", ".fseventsd", ".DocumentRevisions-V100", ".TemporaryItems", "Backups.backupdb"]
+                let protected: Set<String> = [".Trashes", ".Spotlight-V100", ".fseventsd", ".DocumentRevisions-V100", ".TemporaryItems", "Backups.backupdb"]
                 if name.hasSuffix(".app") || name.hasSuffix(".bundle") || name.hasSuffix(".framework") || name.hasSuffix(".photoslibrary") || name.hasSuffix(".musiclibrary") {
                     enumerator.skipDescendants()
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("App resources"), category: .largeFile))
                     continue
                 }
-                if protected.contains(name) || (root.path == AppPaths.home.path && name == "Library") {
+                if protected.contains(name) || url.standardizedFileURL.path == AppPaths.library.standardizedFileURL.path {
                     enumerator.skipDescendants()
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("System files are out of scope"), category: .largeFile))
                     continue
@@ -429,12 +438,12 @@ enum DiskCleanupScanner {
                 continue
             }
             guard values?.isRegularFile == true else { continue }
+            let size = Int64(values?.totalFileAllocatedSize ?? values?.fileSize ?? 0)
+            guard size >= minimumSize else { continue }
             if isIgnored(url, ignoreList) {
                 skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .largeFile))
                 continue
             }
-            let size = Int64(values?.totalFileAllocatedSize ?? values?.fileSize ?? 0)
-            guard size >= minimumSize else { continue }
             // Logical size, matching FileSafety.fingerprint(of:) at validation.
             let fp = FileFingerprint(size: Int64(values?.fileSize ?? 0), modified: values?.contentModificationDate, isDirectory: false)
             items.append(ScanItem.make(
@@ -457,9 +466,11 @@ enum DiskCleanupScanner {
 
     static func isIgnored(_ url: URL, _ ignoreList: [String]) -> Bool {
         let path = url.standardizedFileURL.path
+        let canonical = FileSafety.canonicalPathPreservingLastComponent(path)
         return ignoreList.contains { ignored in
-            let entry = (ignored as NSString).expandingTildeInPath
-            return path == entry || path.hasPrefix(entry + "/")
+            let expanded = (ignored as NSString).expandingTildeInPath
+            let entry = FileSafety.canonicalPath(expanded)
+            return FileSafety.isInside(canonical, root: entry) || FileSafety.isInside(path, root: expanded)
         }
     }
 

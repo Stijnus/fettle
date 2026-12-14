@@ -51,7 +51,9 @@ enum MaintenanceScanner {
         }
 
         notes.append(L("Repair covers your broken aliases, damaged preferences, invalid personal LaunchAgents and confirmed leftovers. System files, live preferences and security settings are never changed."))
-        notes.append(L("Only one leftover location was found, so this stays informational."))
+        if items.contains(where: { $0.category == .leftover && $0.isInformational }) {
+            notes.append(L("Only one leftover location was found, so this stays informational."))
+        }
         return finish(started: started, items: items, skipped: skipped, notes: notes)
     }
 
@@ -98,19 +100,24 @@ enum MaintenanceScanner {
                 let values = try? url.resourceValues(forKeys: Set(keys))
                 let linkInfo = FileSafety.lstatInfo(url)
                 if values?.isDirectory == true && !linkInfo.isSymlink {
+                    if DiskCleanupScanner.isIgnored(url, ignoreList) {
+                        enumerator.skipDescendants()
+                        skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .brokenAlias))
+                        continue
+                    }
                     let name = url.lastPathComponent
                     if name.hasSuffix(".app") || name.hasSuffix(".bundle") || name.hasSuffix(".framework") || name.hasSuffix(".photoslibrary") {
                         enumerator.skipDescendants()
                     }
                     continue
                 }
+                let isSymlink = linkInfo.isSymlink
+                let isAlias = !isSymlink && (values?.isAliasFile ?? false)
+                guard isSymlink || isAlias else { continue }
                 if DiskCleanupScanner.isIgnored(url, ignoreList) {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .brokenAlias))
                     continue
                 }
-                let isSymlink = linkInfo.isSymlink
-                let isAlias = (values?.isAliasFile ?? false) || url.pathExtension.lowercased() == "alias"
-                guard isSymlink || isAlias else { continue }
 
                 var broken = false
                 var evidence: [String] = []
@@ -162,19 +169,26 @@ enum MaintenanceScanner {
         for url in FileSafety.children(of: root) {
             if cancelled() { break }
             guard url.pathExtension.lowercased() == "plist" else { continue }
-            if examined >= Rules.Preferences.maxFilesPerScan { break }
-            examined += 1
 
             let name = url.lastPathComponent
             // System-managed preferences are never Fettle's to judge.
             if name.hasPrefix("com.apple.") || name.hasPrefix(".GlobalPreferences") { continue }
+            let info = FileSafety.lstatInfo(url)
+            if info.isSymlink || info.isDirectory { continue }
+            if examined >= Rules.Preferences.maxFilesPerScan { break }
+            examined += 1
+
             if DiskCleanupScanner.isIgnored(url, ignoreList) {
                 skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .brokenPreference))
                 continue
             }
-            if FileSafety.isSymbolicLink(url) { continue }
-            guard let data = try? Data(contentsOf: url) else {
-                skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Permission denied"), category: .brokenPreference, unreadable: true))
+            let data: Data
+            do {
+                data = try Data(contentsOf: url)
+            } catch {
+                let nsError = error as NSError
+                let isPerm = nsError.code == NSFileReadNoPermissionError || nsError.code == 257 || (nsError.domain == NSPOSIXErrorDomain && (nsError.code == Int(EACCES) || nsError.code == Int(EPERM)))
+                skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: isPerm ? L("Permission denied") : nsError.localizedDescription, category: .brokenPreference, unreadable: isPerm))
                 continue
             }
             var valid = false
@@ -262,21 +276,22 @@ enum MaintenanceScanner {
                 evidence.append(L("This startup agent has no valid Label."))
             }
             if let program, !program.isEmpty {
-                // A relative Program is joined to WorkingDirectory, then the
-                // path is tilde-expanded and standardised. A missing path is
-                // broken unless an installed app owns it. The executable bit
-                // is never tested.
-                var candidate = program
+                // Expand tilde before checking whether the path is absolute; a
+                // relative Program is joined to WorkingDirectory (also expanded).
+                // A missing path is broken unless an installed app owns it.
+                var candidate = (program as NSString).expandingTildeInPath
+                var programPathValid = true
                 if !candidate.hasPrefix("/") {
                     if let workingDirectory, !workingDirectory.isEmpty {
-                        candidate = (workingDirectory as NSString).appendingPathComponent(candidate)
+                        let expandedWD = (workingDirectory as NSString).expandingTildeInPath
+                        candidate = (expandedWD as NSString).appendingPathComponent(candidate)
                     } else {
                         invalid = true
+                        programPathValid = false
                         evidence.append(L("The program path is not absolute and there is no WorkingDirectory: %@", program))
                     }
                 }
-                if !invalid {
-                    candidate = (candidate as NSString).expandingTildeInPath
+                if programPathValid {
                     let resolved = URL(fileURLWithPath: candidate).standardizedFileURL.path
                     if !FileManager.default.fileExists(atPath: resolved) {
                         // Missing is broken unless the path belongs to an
@@ -346,9 +361,10 @@ enum MaintenanceScanner {
             (AppPaths.applicationSupport.appendingPathComponent("Adobe/AIR/ELS", isDirectory: true), { name in name }),
         ]
 
-        let installed = options.installedBundleIDsOverride ?? installedBundleIDs(extraRoots: options.extraAppRoots)
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
-        let ownID = Bundle.main.bundleIdentifier ?? "com.fettle.app"
+        let installedRaw = options.installedBundleIDsOverride ?? installedBundleIDs(extraRoots: options.extraAppRoots)
+        let installed = Set(installedRaw.map { $0.lowercased() })
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
+        let ownID = (Bundle.main.bundleIdentifier ?? "com.fettle.app").lowercased()
 
         for (root, normalizer) in locations {
             guard FileManager.default.fileExists(atPath: root.path) else { continue }
@@ -358,20 +374,21 @@ enum MaintenanceScanner {
                 guard let identifier = normalizer(name),
                       FileSafety.isBundleIdentifierLike(identifier),
                       !FileSafety.isAppleIdentifier(identifier),
-                      identifier != ownID else { continue }
+                      identifier.lowercased() != ownID else { continue }
                 if DiskCleanupScanner.isIgnored(url, ignoreList) {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .leftover))
                     continue
                 }
                 if FileSafety.isSymbolicLink(url) { continue }
-                if installed.contains(identifier) || running.contains(identifier) { continue }
+                let lowerID = identifier.lowercased()
+                if installed.contains(lowerID) || running.contains(lowerID) { continue }
                 // Apps in subfolders or other places are found through LaunchServices.
                 if !NSWorkspace.shared.urlsForApplications(withBundleIdentifier: identifier).isEmpty { continue }
                 // Keep vendor infrastructure (updaters, helpers, keystone) out of
                 // confirmed cleanup, and do not call something a leftover when
                 // another app from the same vendor is still installed.
-                let vendorPrefix = identifier.split(separator: ".").prefix(2).joined(separator: ".")
-                if installed.contains(where: { $0.hasPrefix(vendorPrefix + ".") }) { continue }
+                let vendorPrefix = lowerID.split(separator: ".").prefix(2).joined(separator: ".")
+                if installed.contains(where: { $0.hasPrefix(vendorPrefix + ".") }) || running.contains(where: { $0.hasPrefix(vendorPrefix + ".") }) { continue }
                 leftovers[identifier, default: []].append(url)
             }
         }
@@ -386,11 +403,15 @@ enum MaintenanceScanner {
                 if cancelled() { break }
                 guard let fingerprint = FileSafety.fingerprint(of: url) else { continue }
                 var evidence: [String] = []
+                let primaryDetail: String
                 if confirmed {
-                    evidence.append(L("No installed app claims bundle identifier %@, and matching leftovers appear in %d places.", identifier, urls.count))
+                    primaryDetail = L("No installed app claims bundle identifier %@, and matching leftovers appear in %d places.", identifier, urls.count)
+                } else if helperLike && urls.count >= 2 {
+                    primaryDetail = L("This identifier looks like a shared helper or updater, so Fettle keeps it informational.")
                 } else {
-                    evidence.append(L("Only one leftover location was found, so this stays informational."))
+                    primaryDetail = L("Only one leftover location was found, so this stays informational.")
                 }
+                evidence.append(primaryDetail)
                 if let other = urls.first(where: { $0 != url }) {
                     evidence.append(L("Also found: %@", PathDisplay.short(other.path)))
                 }
@@ -400,9 +421,7 @@ enum MaintenanceScanner {
                     size: fingerprint.size,
                     fingerprint: fingerprint,
                     location: PathDisplay.short(url.deletingLastPathComponent().path),
-                    detail: confirmed
-                        ? L("No installed app claims bundle identifier %@, and matching leftovers appear in %d places.", identifier, urls.count)
-                        : L("Only one leftover location was found, so this stays informational."),
+                    detail: primaryDetail,
                     evidence: evidence,
                     bundleID: identifier,
                     appName: identifier,
@@ -425,9 +444,18 @@ enum MaintenanceScanner {
         roots += extraRoots
         var ids = Set<String>()
         for root in roots {
-            for url in FileSafety.children(of: root) where url.pathExtension.lowercased() == "app" {
-                if let info = FileSafety.appBundleInfo(at: url) {
-                    ids.insert(info.id)
+            for url in FileSafety.children(of: root) {
+                if url.pathExtension.lowercased() == "app" {
+                    if let info = FileSafety.appBundleInfo(at: url) {
+                        ids.insert(info.id)
+                    }
+                } else if FileSafety.isDirectory(url) && !FileSafety.isSymbolicLink(url) {
+                    // Check one level of subfolders (e.g. /Applications/Utilities or vendor suites).
+                    for child in FileSafety.children(of: url) where child.pathExtension.lowercased() == "app" {
+                        if let info = FileSafety.appBundleInfo(at: child) {
+                            ids.insert(info.id)
+                        }
+                    }
                 }
             }
         }

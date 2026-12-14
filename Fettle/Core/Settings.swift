@@ -228,9 +228,11 @@ final class IgnoreListStore: ObservableObject {
 
     func contains(_ url: URL) -> Bool {
         let path = url.standardizedFileURL.path
+        let canonical = FileSafety.canonicalPathPreservingLastComponent(path)
         return paths.contains { ignored in
-            let entry = (ignored as NSString).expandingTildeInPath
-            return path == entry || path.hasPrefix(entry + "/")
+            let expanded = (ignored as NSString).expandingTildeInPath
+            let entry = FileSafety.canonicalPath(expanded)
+            return FileSafety.isInside(canonical, root: entry) || FileSafety.isInside(path, root: expanded)
         }
     }
 
@@ -359,6 +361,7 @@ enum AppPaths {
     static var launchAgents: URL { library.appendingPathComponent("LaunchAgents", isDirectory: true) }
     static var preferences: URL { library.appendingPathComponent("Preferences", isDirectory: true) }
     static var applicationSupport: URL { library.appendingPathComponent("Application Support", isDirectory: true) }
+    static var applicationScripts: URL { library.appendingPathComponent("Application Scripts", isDirectory: true) }
     static var savedState: URL { library.appendingPathComponent("Saved Application State", isDirectory: true) }
     static var containers: URL { library.appendingPathComponent("Containers", isDirectory: true) }
     static var groupContainers: URL { library.appendingPathComponent("Group Containers", isDirectory: true) }
@@ -423,7 +426,9 @@ enum Fmt {
     }
 
     static func speed(_ bytesPerSecond: Double) -> String {
-        bytes(Int64(bytesPerSecond)) + "/s"
+        guard bytesPerSecond.isFinite, bytesPerSecond > 0 else { return "0 KB/s" }
+        let clamped = min(bytesPerSecond, Double(Int64.max / 2))
+        return bytes(Int64(clamped)) + "/s"
     }
 
     static func duration(_ interval: TimeInterval) -> String {

@@ -8,6 +8,7 @@ final class HealthHistoryStore: ObservableObject {
     private let fileURL: URL
     private let retention: TimeInterval = 7 * 24 * 60 * 60
     private let limit = 10_080
+    private static let ioQueue = DispatchQueue(label: "com.fettle.health-history", qos: .utility)
 
     init(fileURL: URL = AppPaths.healthHistoryFile) {
         self.fileURL = fileURL
@@ -15,7 +16,11 @@ final class HealthHistoryStore: ObservableObject {
     }
 
     func load() {
-        guard let data = try? Data(contentsOf: fileURL),
+        let url = fileURL
+        let data: Data? = Self.ioQueue.sync {
+            try? Data(contentsOf: url)
+        }
+        guard let data,
               let decoded = try? JSONDecoder().decode([HealthHistorySample].self, from: data) else {
             samples = []
             return
@@ -73,11 +78,14 @@ final class HealthHistoryStore: ObservableObject {
     }
 
     private func save() {
-        try? AppPaths.ensureSupportDirectory()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(samples) {
-            try? data.write(to: fileURL, options: .atomic)
+        let snapshot = samples
+        let url = fileURL
+        Self.ioQueue.async {
+            try? AppPaths.ensureSupportDirectory()
+            let encoder = JSONEncoder()
+            if let data = try? encoder.encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
         }
     }
 }

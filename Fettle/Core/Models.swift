@@ -281,7 +281,7 @@ enum ActionScope: String, Codable, Sendable {
 }
 
 struct SkippedItem: Identifiable, Hashable, Codable, Sendable {
-    var id: String { "\(path)|\(reason)" }
+    var id: String { "\(category?.rawValue ?? "")|\(path)|\(reason)" }
     var path: String
     var reason: String
     var category: ItemCategory?
@@ -449,6 +449,7 @@ struct LoginRecord: Identifiable, Hashable, Sendable {
     var identifier: String
     var detail: String?
     var enabled: Bool?
+    var isLoaded: Bool = false
 }
 
 struct PowerSetting: Identifiable, Hashable, Sendable {

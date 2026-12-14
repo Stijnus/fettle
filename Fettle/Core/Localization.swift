@@ -1138,7 +1138,7 @@ enum L10n {
         "The last %d readings, kept in memory only.": "De laatste %d metingen, alleen in het geheugen bewaard.",
         "The login item could not be changed. %@": "Het inlogitem kon niet worden gewijzigd. %@",
         "The login item status is unknown.": "De status van het inlogitem is onbekend.",
-        "The menu bar shows the same local readings as Mac Health. Nothing is sent anywhere, and no process names are shown there.": "De menubalk toont dezelfde lokale metingen als Mac-gezondheid. Niets wordt verstuurd en er verschijnen geen procesnamen.",
+        "The menu bar shows the same local readings as Mac Health. Nothing is sent anywhere, and no process names appear in the menu bar itself.": "De menubalk toont dezelfde lokale metingen als Mac-gezondheid. Niets wordt verstuurd en er verschijnen geen procesnamen in de menubalk zelf.",
         "The power adapter and sleep settings are still available in Sleep & Power.": "De voedingsadapter en slaapinstellingen zijn nog beschikbaar bij Slaap & energie.",
         "The process changed or is no longer available, so nothing was done.": "Het proces is gewijzigd of niet meer beschikbaar, dus er is niets gedaan.",
         "The processor has stayed at %@ for several readings. Open CPU to see the busiest processes.": "De processor staat al meerdere metingen op %@. Open Processor om de drukste processen te zien.",
@@ -1453,6 +1453,8 @@ enum L10n {
         "macOS updates install on their own, usually overnight.": "macOS-updates installeren zichzelf, meestal 's nachts.",
         "macOS updates wait until you install them in Software Update.": "macOS-updates wachten tot je ze installeert in Software-update.",
         "security responses and system files": "beveiligingsreacties en systeembestanden",
+        "Monitor": "Monitor",
+        "This identifier looks like a shared helper or updater, so Fettle keeps it informational.": "Deze identificatie lijkt op een gedeelde hulp-app of updater, dus Fettle houdt dit informatief.",
         "today": "vandaag",
         "yesterday": "gisteren",
     ]

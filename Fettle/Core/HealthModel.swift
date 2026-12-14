@@ -26,12 +26,13 @@ final class HealthModel: ObservableObject {
     @Published var trashBytes: Int64?
 
     private var monitorTask: Task<Void, Never>?
+    private var monitorToken = UUID()
     private var messageTask: Task<Void, Never>?
     private var lastHistoryAppend: Date?
     private var cpuHighStreak = 0
     private var memoryHighStreak = 0
-    private var lastNotified: [HealthAlertKind: Date] = [:]
-    private var lastNotifiedKinds: Set<HealthAlertKind> = []
+    private var lastNotified: [String: Date] = [:]
+    private var lastNotifiedIDs: Set<String> = []
 
     init(settings: AppSettings, cleanupHistory: HistoryStore, activity: HealthHistoryStore) {
         self.settings = settings
@@ -52,26 +53,34 @@ final class HealthModel: ObservableObject {
 
     func startMonitoring() {
         guard monitorTask == nil else { return }
+        let token = UUID()
+        monitorToken = token
         isMonitoring = true
         monitorTask = Task { [weak self] in
-            guard let self else { return }
-            await self.refreshNow()
+            await self?.refreshNow()
             // A second reading a second later makes CPU and per-process rates
             // available before the first visible interval.
             try? await Task.sleep(nanoseconds: 900_000_000)
-            if !Task.isCancelled, self.settings.healthMonitoring { await self.refreshNow() }
+            if !Task.isCancelled, let self, self.monitorToken == token, self.settings.healthMonitoring {
+                await self.refreshNow()
+            }
             while !Task.isCancelled {
+                guard let self, self.monitorToken == token, self.settings.healthMonitoring else { break }
                 let seconds = max(1, min(30, self.settings.sampleIntervalSeconds))
                 try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
                 if Task.isCancelled { break }
-                if !self.settings.healthMonitoring { break }
+                guard self.monitorToken == token, self.settings.healthMonitoring else { break }
                 await self.refreshNow()
             }
-            self.isMonitoring = false
+            if let self, self.monitorToken == token {
+                self.monitorTask = nil
+                self.isMonitoring = false
+            }
         }
     }
 
     func stopMonitoring() {
+        monitorToken = UUID()
         monitorTask?.cancel()
         monitorTask = nil
         isMonitoring = false
@@ -197,7 +206,7 @@ final class HealthModel: ObservableObject {
 
         if settings.diskSpaceAlert, let root = snapshot.rootVolume {
             let threshold = settings.diskSpaceThresholdGB == 0
-                ? Rules.defaultDiskSpaceThreshold(freeSpace: root.availableBytes)
+                ? Rules.defaultDiskSpaceThreshold(freeSpace: root.totalBytes > 0 ? root.totalBytes : nil)
                 : Int64(settings.diskSpaceThresholdGB) * 1_000_000_000
             if root.availableBytes < threshold {
                 alerts.append(HealthAlert(
@@ -252,14 +261,14 @@ final class HealthModel: ObservableObject {
     }
 
     private func notifyNewAlerts(_ alerts: [HealthAlert], at now: Date) {
-        let kinds = Set(alerts.map(\.kind))
-        defer { lastNotifiedKinds = kinds }
+        let ids = Set(alerts.map(\.id))
+        defer { lastNotifiedIDs = ids }
         guard settings.notificationsEnabled else { return }
-        for alert in alerts where !lastNotifiedKinds.contains(alert.kind) {
-            if let last = lastNotified[alert.kind], now.timeIntervalSince(last) < 1_800 { continue }
-            lastNotified[alert.kind] = now
+        for alert in alerts where !lastNotifiedIDs.contains(alert.id) {
+            if let last = lastNotified[alert.id], now.timeIntervalSince(last) < 1_800 { continue }
+            lastNotified[alert.id] = now
             NotificationService.shared.notifyHealthAlert(
-                identifier: "fettle.health.\(alert.kind.rawValue)",
+                identifier: "fettle.health.\(alert.id)",
                 title: alert.title,
                 body: alert.detail
             )
@@ -289,28 +298,32 @@ final class HealthModel: ObservableObject {
 
     func performQuit(_ request: ProcessConfirmation) {
         processConfirmation = nil
-        let outcome = ProcessActions.quit(request.process, force: request.force)
-        let item = ItemResult(
-            path: request.process.path ?? "pid \(request.process.pid)",
-            name: request.process.displayName,
-            category: nil,
-            success: outcome.0,
-            skipped: false,
-            message: outcome.0 ? nil : outcome.1,
-            bytes: 0
-        )
-        let operation = OperationOutcome(
-            title: request.force ? L("Force Quit") : L("Quit Process"),
-            message: outcome.1,
-            results: [item],
-            bytes: 0
-        )
-        cleanupHistory.record(module: .health, actionKey: request.force ? "Force Quit" : "Quit Process", outcome: operation, detail: request.process.displayName, movedToTrash: false)
-        setMessage(outcome.1)
+        let process = request.process
+        let force = request.force
         Task {
+            let outcome = await Task.detached(priority: .userInitiated) {
+                ProcessActions.quit(process, force: force)
+            }.value
+            let item = ItemResult(
+                path: process.path ?? "pid \(process.pid)",
+                name: process.displayName,
+                category: nil,
+                success: outcome.0,
+                skipped: false,
+                message: outcome.0 ? nil : outcome.1,
+                bytes: 0
+            )
+            let operation = OperationOutcome(
+                title: force ? L("Force Quit") : L("Quit Process"),
+                message: outcome.1,
+                results: [item],
+                bytes: 0
+            )
+            self.cleanupHistory.record(module: .health, actionKey: force ? "Force Quit" : "Quit Process", outcome: operation, detail: process.displayName, movedToTrash: false)
+            self.setMessage(outcome.1)
             try? await Task.sleep(nanoseconds: 600_000_000)
-            await waitUntilNotSampling()
-            await refreshNow()
+            await self.waitUntilNotSampling()
+            await self.refreshNow()
         }
     }
 
@@ -327,34 +340,37 @@ final class HealthModel: ObservableObject {
         guard !pids.isEmpty, let initialMemory = snapshot?.memory else { return }
         let before = initialMemory.usedBytes
         let targets = (snapshot?.processes ?? []).filter { pids.contains($0.pid) }
-        var results: [ItemResult] = []
-        for target in targets {
-            let outcome = ProcessActions.quit(target, force: false)
-            results.append(ItemResult(
-                path: target.path ?? "pid \(target.pid)",
-                name: target.displayName,
-                category: nil,
-                success: outcome.0,
-                message: outcome.0 ? nil : outcome.1,
-                bytes: 0
-            ))
-        }
         Task {
+            let results = await Task.detached(priority: .userInitiated) { () -> [ItemResult] in
+                var list: [ItemResult] = []
+                for target in targets {
+                    let outcome = ProcessActions.quit(target, force: false)
+                    list.append(ItemResult(
+                        path: target.path ?? "pid \(target.pid)",
+                        name: target.displayName,
+                        category: nil,
+                        success: outcome.0,
+                        message: outcome.0 ? nil : outcome.1,
+                        bytes: 0
+                    ))
+                }
+                return list
+            }.value
             try? await Task.sleep(nanoseconds: 1_800_000_000)
-            await waitUntilNotSampling()
-            await refreshNow()
-            let after = snapshot?.memory.usedBytes ?? before
+            await self.waitUntilNotSampling()
+            await self.refreshNow()
+            let after = self.snapshot?.memory.usedBytes ?? before
             let freed = before > after ? before - after : 0
             let operation = OperationOutcome(
                 title: L("Quit Selected Apps"),
-                message: L("Memory pressure: %@ → %@. ", initialMemory.pressure.title, (snapshot?.memory.pressure ?? .unknown).title) + (freed > 0
+                message: L("Memory pressure: %@ → %@. ", initialMemory.pressure.title, (self.snapshot?.memory.pressure ?? .unknown).title) + (freed > 0
                     ? L("Memory in use fell from %@ to %@. %@ was released.", Fmt.bytes(Int64(before)), Fmt.bytes(Int64(after)), Fmt.bytes(Int64(freed)))
                     : L("Memory in use is %@. macOS may reclaim the memory gradually; no administrator password was requested.", Fmt.bytes(Int64(after)))),
                 results: results,
                 bytes: Int64(freed)
             )
-            cleanupHistory.record(module: .health, actionKey: "Quit Selected Apps", outcome: operation, detail: L("%d apps quit", results.filter { $0.success }.count), movedToTrash: false)
-            setMessage(operation.message)
+            self.cleanupHistory.record(module: .health, actionKey: "Quit Selected Apps", outcome: operation, detail: L("%d apps quit", results.filter { $0.success }.count), movedToTrash: false)
+            self.setMessage(operation.message)
         }
     }
 
@@ -405,7 +421,7 @@ final class HealthModel: ObservableObject {
     // MARK: - Eject
 
     func requestEjectAll() {
-        if snapshot?.ejectableVolumes.isEmpty == true {
+        if (snapshot?.ejectableVolumes ?? []).isEmpty {
             setMessage(L("No ejectable drives are connected."))
             return
         }
@@ -443,6 +459,7 @@ final class HealthModel: ObservableObject {
             cleanupHistory.record(module: .health, actionKey: "Eject All", outcome: outcome, detail: nil, movedToTrash: false)
             setMessage(outcome.message)
             try? await Task.sleep(nanoseconds: 800_000_000)
+            await waitUntilNotSampling()
             await refreshNow(rescanDisks: true)
         }
     }

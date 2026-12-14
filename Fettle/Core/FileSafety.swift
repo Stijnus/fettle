@@ -191,9 +191,9 @@ enum FileSafety {
         case .maintenance:
             roots += [AppPaths.home, AppPaths.launchAgents, AppPaths.caches, AppPaths.logs, AppPaths.applicationSupport, AppPaths.preferences, AppPaths.savedState]
         case .uninstaller:
-            roots += [URL(fileURLWithPath: "/Applications"), AppPaths.applications, AppPaths.caches, AppPaths.logs, AppPaths.applicationSupport, AppPaths.preferences, AppPaths.savedState, AppPaths.containers, AppPaths.webKit, AppPaths.httpStorages, AppPaths.cookies, AppPaths.launchAgents]
+            roots += [URL(fileURLWithPath: "/Applications"), AppPaths.applications, AppPaths.caches, AppPaths.logs, AppPaths.applicationSupport, AppPaths.applicationScripts, AppPaths.preferences, AppPaths.savedState, AppPaths.containers, AppPaths.webKit, AppPaths.httpStorages, AppPaths.cookies, AppPaths.launchAgents]
         case .privacy:
-            roots += [AppPaths.safari, AppPaths.safariCaches, AppPaths.caches, AppPaths.applicationSupport, AppPaths.cookies, AppPaths.webKit, AppPaths.httpStorages, AppPaths.containers, AppPaths.sharedFileLists]
+            roots += [AppPaths.safari, AppPaths.safariCaches, AppPaths.caches, AppPaths.applicationSupport, AppPaths.cookies, AppPaths.webKit, AppPaths.httpStorages, AppPaths.containers]
         case .permanentDelete:
             roots += [AppPaths.home, URL(fileURLWithPath: "/Volumes"), URL(fileURLWithPath: "/Users/Shared")]
         }
@@ -228,8 +228,11 @@ enum FileSafety {
             return false
         }
 
-        if scope != .uninstaller && scope != .permanentDelete {
-            for forbidden in forbiddenPrefixes where isInside(path, root: canonicalPath(forbidden)) { return false }
+        if scope != .permanentDelete {
+            for forbidden in forbiddenPrefixes {
+                if scope == .uninstaller && forbidden == "/Applications" { continue }
+                if isInside(path, root: canonicalPath(forbidden)) { return false }
+            }
         }
         let home = canonicalPath(AppPaths.home.path)
         for relative in forbiddenUserPrefixes {
@@ -261,7 +264,8 @@ enum FileSafety {
         let name = url.lastPathComponent
         if parent == path { return path }
         let canonicalParent = canonicalPath(parent)
-        return name.isEmpty ? canonicalParent : canonicalParent + "/" + name
+        guard !name.isEmpty else { return canonicalParent }
+        return canonicalParent.hasSuffix("/") ? canonicalParent + name : canonicalParent + "/" + name
     }
 
     static func canonicalPathPreservingLastComponent(_ path: String) -> String {
@@ -281,25 +285,29 @@ enum FileSafety {
         if item.isProtected { return .protectedPath }
         if item.isInformational { return .protectedPath }
         let url = item.url
+        let itemCanonical = canonicalPathPreservingLastComponent(url.standardizedFileURL.path)
         for ignored in ignoreList {
-            let normalized = (ignored as NSString).expandingTildeInPath
-            if item.path == normalized || item.path.hasPrefix(normalized + "/") { return .ignored }
+            let expanded = (ignored as NSString).expandingTildeInPath
+            let normalized = canonicalPath(expanded)
+            if isInside(itemCanonical, root: normalized) || isInside(item.path, root: expanded) { return .ignored }
         }
         guard isPathAllowed(url, scope: scope, extraRoots: extraRoots) else { return .outsideScope }
         guard existsIncludingSymlink(url) else { return .missing }
-        if isSymbolicLink(url) && scope != .permanentDelete && scope != .maintenance { return .symbolicLink }
+        if isSymbolicLink(url) && scope != .permanentDelete && scope != .maintenance && scope != .trash { return .symbolicLink }
         if item.category == .app && SystemActions.isRunning(appAt: url) { return .running }
-        guard let current = fingerprint(of: url) else { return .accessDenied(L("Permission denied")) }
         // App bundles are large and their metadata changes whenever the app
         // updates. Existence, scope and the running check are the meaningful
-        // safeguards for moving a whole bundle; comparing a recursive size
-        // would make every launch look like a change.
+        // safeguards for moving a whole bundle; avoid walking up to 500k files
+        // on every uninstall validation.
         if item.category == .app {
-            if let before = item.fingerprint.modified, let after = current.modified, after.timeIntervalSince(before) > 86_400 {
+            let info = lstatInfo(url)
+            guard info.exists else { return .accessDenied(L("Permission denied")) }
+            if let before = item.fingerprint.modified, let after = info.modified, after.timeIntervalSince(before) > 86_400 {
                 return .changed
             }
             return nil
         }
+        guard let current = fingerprint(of: url) else { return .accessDenied(L("Permission denied")) }
         if current.size != item.fingerprint.size { return .changed }
         if let before = item.fingerprint.modified, let after = current.modified, abs(before.timeIntervalSince(after)) > 0.5 {
             return .changed
@@ -371,7 +379,7 @@ enum FileSafety {
                 results.append(ItemResult(path: path, name: item.name, category: .trash, success: false, skipped: true, message: error.localizedDescription, bytes: 0))
                 continue
             }
-            let size = allocatedSize(of: url)
+            let size = item.size
             do {
                 try fm.removeItem(at: url)
                 results.append(ItemResult(path: path, name: url.lastPathComponent, category: .trash, success: true, bytes: size))
@@ -390,13 +398,13 @@ enum FileSafety {
         )
     }
 
-    static func permanentlyDelete(_ items: [ScanItem], progress: ((Int, Int) -> Void)? = nil) -> OperationOutcome {
+    static func permanentlyDelete(_ items: [ScanItem], ignoreList: [String] = [], progress: ((Int, Int) -> Void)? = nil) -> OperationOutcome {
         let spaceURL = volumeInfo(for: items.first?.url ?? URL(fileURLWithPath: "/"))?.url ?? URL(fileURLWithPath: "/")
         let before = freeSpace(at: spaceURL)
         var results: [ItemResult] = []
         for (index, item) in items.enumerated() {
             progress?(index, items.count)
-            if let error = validate(item, scope: .permanentDelete) {
+            if let error = validate(item, scope: .permanentDelete, ignoreList: ignoreList) {
                 results.append(ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: error.localizedDescription, bytes: 0))
                 continue
             }
@@ -436,7 +444,8 @@ enum FileSafety {
     }
 
     static func isAppleIdentifier(_ name: String) -> Bool {
-        name.hasPrefix("com.apple.") || name.hasPrefix("group.com.apple.") || name.hasPrefix("com.apple")
+        let lower = name.lowercased()
+        return lower == "com.apple" || lower.hasPrefix("com.apple.") || lower.hasPrefix("group.com.apple.")
     }
 
     static func appBundleInfo(at url: URL) -> (id: String, name: String, version: String)? {
