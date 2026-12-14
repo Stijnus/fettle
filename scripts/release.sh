@@ -3,7 +3,7 @@
 #
 #   make release                       # build into dist/
 #   SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" make release
-#   NOTARY_PROFILE=fettle-notary make release   # also notarize + staple
+#   NOTARY_PROFILE=purr-notary make release     # also notarize + staple
 #
 # Signing:
 #   - If SIGN_IDENTITY is set, that identity is used.
@@ -12,8 +12,8 @@
 #     will block it until the user right-clicks → Open (or runs
 #     `xattr -dr com.apple.quarantine /Applications/Purr.app`).
 #
-# Notarization (needs a Developer ID identity) — store credentials once with:
-#   xcrun notarytool store-credentials fettle-notary \
+# Notarization requires a Developer ID Application certificate and a notary profile:
+#   xcrun notarytool store-credentials purr-notary \
 #     --apple-id you@example.com --team-id TEAMID --password <app-specific-password>
 set -euo pipefail
 
@@ -54,6 +54,11 @@ if [[ -z "$IDENTITY" ]]; then
     | awk -F'"' '/Developer ID Application/{print $2; exit}')
 fi
 
+if [[ -n "$IDENTITY" && "$IDENTITY" != *"Developer ID Application"* ]]; then
+  echo "Signing identity must be a Developer ID Application certificate: $IDENTITY" >&2
+  exit 1
+fi
+
 if [[ -n "$IDENTITY" ]]; then
   echo "==> Signing with: $IDENTITY (hardened runtime)"
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
@@ -64,6 +69,16 @@ else
   SIGNED=adhoc
 fi
 codesign --verify --strict --verbose=2 "$APP"
+if [[ "$SIGNED" == developer-id ]]; then
+  if ! codesign -dv --verbose=4 "$APP" 2>&1 | grep -q 'Authority=Developer ID Application'; then
+    echo "Signed app does not have a Developer ID Application authority." >&2
+    exit 1
+  fi
+  if ! codesign -dv --verbose=4 "$APP" 2>&1 | grep -q 'flags=.*runtime'; then
+    echo "Signed app does not have the hardened runtime flag." >&2
+    exit 1
+  fi
+fi
 
 # --- DMG ------------------------------------------------------------------
 DMG="$DIST/$APP_NAME-$VERSION.dmg"
@@ -93,12 +108,29 @@ fi
 # --- Notarize -------------------------------------------------------------
 if [[ -n "${NOTARY_PROFILE:-}" ]]; then
   if [[ "$SIGNED" != developer-id ]]; then
-    echo "NOTARY_PROFILE is set but no Developer ID identity was used; skipping notarization." >&2
+    echo "NOTARY_PROFILE is set but no Developer ID Application identity was used." >&2
+    exit 1
   else
     echo "==> Notarizing (this can take a few minutes)"
-    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+    NOTARY_RESULT="$DIST/notary-result.json"
+    if ! xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json > "$NOTARY_RESULT"; then
+      echo "notarytool submit failed." >&2
+      cat "$NOTARY_RESULT" >&2 || true
+      exit 1
+    fi
+    NOTARY_STATUS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status", ""))' "$NOTARY_RESULT")
+    echo "==> Notarization status: $NOTARY_STATUS"
+    if [[ "$NOTARY_STATUS" != "Accepted" ]]; then
+      cat "$NOTARY_RESULT" >&2
+      echo "Apple did not accept the notarization request." >&2
+      exit 1
+    fi
     xcrun stapler staple "$DMG"
     xcrun stapler staple "$APP"
+    xcrun stapler validate "$DMG"
+    xcrun stapler validate "$APP"
+    spctl --assess --type execute --verbose=2 "$APP"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
     SIGNED=notarized
   fi
 fi

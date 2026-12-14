@@ -382,29 +382,38 @@ This builds Release, signs the app, and writes to `dist/`:
 The version comes from `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in the Xcode
 project. Bump those first.
 
-**Signing.** `scripts/release.sh` uses `SIGN_IDENTITY` if set, otherwise the first
-*Developer ID Application* certificate in your keychain, otherwise an ad hoc
-signature. An ad hoc build runs on the Mac that built it; on other Macs, Gatekeeper
-blocks it until the user right-clicks the app → **Open**, or runs
-`xattr -dr com.apple.quarantine /Applications/Purr.app`.
+**Signing and notarizing.** Official releases require the Apple Developer Program,
+a *Developer ID Application* certificate and a stored notary profile.
 
-**Notarizing (for public distribution).** Requires the Apple Developer Program:
-
-1. Create a *Developer ID Application* certificate in Xcode → Settings → Accounts →
-   Manage Certificates.
-2. Store notary credentials once (use an app-specific password from
-   account.apple.com):
+1. In Xcode → Settings → Accounts → Manage Certificates, create a
+   *Developer ID Application* certificate.
+2. Store notary credentials once. Use an app-specific password from
+   account.apple.com:
 
    ```sh
-   xcrun notarytool store-credentials fettle-notary \
+   xcrun notarytool store-credentials purr-notary \
      --apple-id <your Apple ID> --team-id <TEAMID> --password <app-specific-password>
    ```
 
-3. Build, sign with the hardened runtime, notarize and staple:
+   Or use an App Store Connect API key:
 
    ```sh
-   NOTARY_PROFILE=fettle-notary make release
+   xcrun notarytool store-credentials purr-notary \
+     --key /path/to/AuthKey_KEYID.p8 --key-id <KEYID> --issuer <ISSUER_ID>
    ```
+
+3. Build, sign with the hardened runtime, notarize, staple and verify:
+
+   ```sh
+   NOTARY_PROFILE=purr-notary PURR_FEED_KEY_FILE=/secure/path/purr-feed.key make release
+   ```
+
+`scripts/release.sh` uses `SIGN_IDENTITY` if set, otherwise the first *Developer
+ID Application* certificate in the keychain. Without a Developer ID certificate it
+can still make a local ad hoc build, but passing `NOTARY_PROFILE` then fails
+rather than silently skipping notarization. An ad hoc build runs only on the Mac
+that built it; Gatekeeper blocks it elsewhere until the user right-clicks the app
+→ **Open**.
 
 **Publishing on GitHub.**
 
