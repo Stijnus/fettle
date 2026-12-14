@@ -289,7 +289,7 @@ def make_social(icon_path: str, out_dir: str) -> None:
         fill=(150, 209, 196, 255),
     )
     chips(canvas, ["Local-first", "Apple silicon", "macOS 14+"], (292, 462), 24)
-    d.text((84, 560), "github.com/Stijnus/fettle", font=font(26, "Medium"), fill=(150, 209, 196, 255))
+    d.text((84, 560), "github.com/Stijnus/purr", font=font(26, "Medium"), fill=(150, 209, 196, 255))
 
     canvas.convert("RGB").save(os.path.join(out_dir, "social-preview.png"), optimize=True)
     print(f"  social-preview.png  {W}x{H}")

@@ -14,7 +14,7 @@ The app icon lives in the app itself:
 
 GitHub has no API for the repository social preview. Set it once, by hand:
 
-1. Open **github.com/Stijnus/fettle/settings** → **Social preview**.
+1. Open **github.com/Stijnus/purr/settings** → **Social preview**.
 2. **Edit** → upload [`social-preview.png`](social-preview.png).
 3. Save. The card is used for repository links on GitHub, Slack, X and elsewhere.
 

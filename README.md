@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Stijnus/fettle/releases/latest">
+  <a href="https://github.com/Stijnus/purr/releases/latest">
     <img src="https://img.shields.io/badge/Download-macOS%20app-1FB59A?style=for-the-badge&logo=apple&logoColor=white" alt="Download the macOS app">
   </a>
   <a href="#build-from-source">
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/Stijnus/fettle?style=flat-square&color=1FB59A&label=release" alt="Latest release">
+  <img src="https://img.shields.io/github/v/release/Stijnus/purr?style=flat-square&color=1FB59A&label=release" alt="Latest release">
   <img src="https://img.shields.io/badge/macOS-14%2B-0B6C68?style=flat-square&logo=apple&logoColor=white" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-1FB59A?style=flat-square&logo=swift&logoColor=white" alt="Swift, SwiftUI and AppKit">
   <img src="https://img.shields.io/badge/license-MIT-0B6C68?style=flat-square" alt="MIT license">
@@ -212,7 +212,7 @@ Everything here is local, reversible and off by default when it could get in you
 ## Install
 
 1. Download the latest **`Purr-<version>.dmg`** from
-   [Releases](https://github.com/Stijnus/fettle/releases/latest).
+   [Releases](https://github.com/Stijnus/purr/releases/latest).
 2. Open it and drag **Purr** into **Applications**.
 3. Launch it. The first scan is read-only; nothing is selected until you review it.
 
@@ -227,8 +227,7 @@ Requires macOS 14 Sonoma or later on Apple silicon.
 
 **Renamed from Fettle.** Purr keeps the same bundle identifier, copies your
 preferences and moves your history and settings across on first launch, so you can
-replace the old app without starting over. Release links still point at the existing
-`Stijnus/fettle` repository.
+replace the old app without starting over. Release links point at the `Stijnus/purr` repository.
 
 ## Build from source
 

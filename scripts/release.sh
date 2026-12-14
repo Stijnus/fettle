@@ -44,7 +44,7 @@ APP="$STAGE/$APP_NAME.app"
 if [[ -n "${PURR_FEED_KEY_FILE:-}" ]]; then
   FEED_KEY=$(swift scripts/update-feed.swift "$PURR_FEED_KEY_FILE")
   /usr/libexec/PlistBuddy -c "Add :PurrFeedPublicKey string $FEED_KEY" "$APP/Contents/Info.plist"
-  /usr/libexec/PlistBuddy -c "Add :PurrFeedURL string https://github.com/Stijnus/fettle/releases/latest/download/feed.json" "$APP/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :PurrFeedURL string https://github.com/Stijnus/purr/releases/latest/download/feed.json" "$APP/Contents/Info.plist"
 fi
 
 # --- Sign -----------------------------------------------------------------
@@ -115,7 +115,7 @@ if [[ -n "${PURR_FEED_KEY_FILE:-}" ]]; then
   [[ ${#ZIP_HASH} == 64 ]]
   FEED_ARGS=(
     "$PURR_FEED_KEY_FILE" "$VERSION" "$BUILD"
-    "https://github.com/Stijnus/fettle/releases/download/v$VERSION/$APP_NAME-$VERSION.zip"
+    "https://github.com/Stijnus/purr/releases/download/v$VERSION/$APP_NAME-$VERSION.zip"
     "$ZIP_HASH"
   )
   if [[ -n "${PURR_RELEASE_NOTES:-}" ]]; then
