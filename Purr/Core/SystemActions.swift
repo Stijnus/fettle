@@ -511,9 +511,9 @@ enum SelfUpdater {
     }
 
     /// Fettle's updater replaced the bundle at its existing path, so an update
-    /// installed by 1.5.x leaves this process running from Fettle.app. Move it
-    /// to its new name once and have a small helper reopen the renamed bundle
-    /// after this process exits. An existing Purr.app is never overwritten.
+    /// installed by 1.5.x leaves this process running from Fettle.app. Let a
+    /// small helper wait for this process to exit, move the bundle to its new
+    /// name, and reopen it. An existing Purr.app is never overwritten.
     @discardableResult
     static func renameLegacyBundleIfNeeded(
         bundleURL: URL = Bundle.main.bundleURL,
@@ -521,34 +521,61 @@ enum SelfUpdater {
     ) -> Bool {
         guard let destination = legacyBundleRenameDestination(for: bundleURL) else { return false }
         let source = bundleURL.standardizedFileURL
-        do {
-            try FileManager.default.moveItem(at: source, to: destination)
-        } catch {
-            return false
+        // Let LaunchServices finish the launch before the helper closes this
+        // instance. Starting the handoff during applicationDidFinishLaunching
+        // can make macOS discard the pending reopen.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            _ = relaunchAfterRenamingLegacyBundle(source: source, destination: destination, pid: currentPID)
         }
+        return true
+    }
 
+    private static func relaunchAfterRenamingLegacyBundle(
+        source: URL,
+        destination: URL,
+        pid: pid_t
+    ) -> Bool {
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return false }
         let script = """
         pid="$1"
-        app="$2"
+        source="$2"
+        destination="$3"
         i=0
         while [ "$pid" -gt 0 ] && /bin/kill -0 "$pid" 2>/dev/null && [ "$i" -lt 150 ]; do
           /bin/sleep 0.1
           i=$((i + 1))
         done
-        /usr/bin/open "$app"
+        if /bin/mv "$source" "$destination" 2>/dev/null; then
+          app="$destination"
+        else
+          app="$source"
+        fi
+        i=0
+        while [ "$i" -lt 20 ]; do
+          if /usr/bin/open -n "$app" 2>/dev/null; then
+            exit 0
+          fi
+          i=$((i + 1))
+          /bin/sleep 0.5
+        done
+        exit 1
         """
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", script, "purr-bundle-rename", String(currentPID), destination.path]
+        process.arguments = [
+            "-c", script, "purr-bundle-rename",
+            String(pid),
+            source.path,
+            destination.path
+        ]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do {
             try process.run()
         } catch {
-            // Keep the app usable under its old name if the helper cannot start.
-            try? FileManager.default.moveItem(at: destination, to: source)
+            // Keep running under the old name; the next launch can try again.
             return false
         }
         NSApp.terminate(nil)
