@@ -37,6 +37,8 @@ struct AppCommands: Commands {
             Divider()
             Button(L("App Updater")) { app.select(.updater) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
+            Button(L("Speed Up & Optimize")) { app.select(.optimize) }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .help) {
             Button(L("Help & Safety")) { app.showHelp = true }
@@ -53,6 +55,7 @@ extension AppModel {
         }
         switch selectedModule {
         case .disk: disk.selectAll(query: searchText)
+        case .optimize: optimize.selectSafeCleanup(query: searchText)
         case .maintenance: maintenance.selectAll(query: searchText)
         case .privacy: privacy.selectAll(query: searchText)
         case .uninstaller: uninstaller.selectAllApps(query: searchText)
@@ -64,6 +67,7 @@ extension AppModel {
     func deselectAllCurrent() {
         switch selectedModule {
         case .disk: disk.deselectAll()
+        case .optimize: optimize.deselectAll()
         case .maintenance: maintenance.deselectAll()
         case .privacy: privacy.selectedIDs.removeAll()
         case .uninstaller: uninstaller.selectedAppIDs.removeAll()

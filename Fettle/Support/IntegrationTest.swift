@@ -227,6 +227,42 @@ enum IntegrationTest {
                     sleep.waitUntilExit()
                 }
 
+                // Speed Up & Optimize: scan disposable fixture, trash a selected cache and quit a disposable process.
+                let optCacheDir = home.appendingPathComponent("Library/Caches/com.test.optimizeintegration", isDirectory: true)
+                try? FileManager.default.createDirectory(at: optCacheDir, withIntermediateDirectories: true)
+                try? Data(repeating: 0x42, count: 32_768).write(to: optCacheDir.appendingPathComponent("cache.dat"))
+                await app.optimize.runScan()
+                check(app.optimize.snapshot != nil, "optimize scan did not produce a snapshot")
+                check(app.optimize.selectedCount == 0, "optimize selected items by default")
+                if let optItem = app.optimize.snapshot?.cleanupItems.first(where: { $0.url.lastPathComponent == "com.test.optimizeintegration" }),
+                   let optSleep = spawnSleep() {
+                    let sleepReading = ProcessReading(
+                        pid: optSleep.processIdentifier,
+                        name: "sleep",
+                        path: "/bin/sleep",
+                        isApplication: false,
+                        cpuPercent: 0,
+                        memoryBytes: 0,
+                        status: L("Running"),
+                        user: NSUserName(),
+                        startedAt: Date(),
+                        canManage: true
+                    )
+                    let plan = OptimizePlan(apps: [sleepReading], agents: [], cleanupItems: [optItem], systemTasks: [])
+                    app.optimize.performConfirmed(plan)
+                    await waitUntil { !app.optimize.isWorking && app.optimize.outcome != nil }
+                    check(app.optimize.outcome?.appsQuit == 1, "optimize did not quit the disposable process")
+                    check(app.optimize.outcome?.itemsTrashed == 1, "optimize did not trash the selected cache")
+                    check((app.optimize.outcome?.bytesTrashed ?? 0) > 0, "optimize reported 0 bytes trashed")
+                    check(!FileManager.default.fileExists(atPath: optCacheDir.path), "optimize left the selected cache behind")
+                    check(!ProcessActions.isRunning(optSleep.processIdentifier), "optimize left the disposable process running")
+                    check(app.history.events.contains { $0.module == .optimize && $0.movedToTrash == true }, "optimize Trash history missing")
+                    check(app.history.events.contains { $0.module == .optimize && $0.movedToTrash == false }, "optimize non-Trash history missing")
+                    optSleep.waitUntilExit()
+                } else {
+                    failures.append("optimize did not find the disposable integration cache or process")
+                }
+
                 // Eject a disposable disk image and verify it is gone.
                 let image = home.appendingPathComponent("FettleFixture.dmg")
                 let create = Shell.run("/usr/sbin/diskutil", ["image", "create", "blank", "-size", "128m", "-volumeName", "FettleFixture", "-fs", "APFS", image.path], timeout: 60)

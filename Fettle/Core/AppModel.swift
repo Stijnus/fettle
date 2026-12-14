@@ -40,6 +40,7 @@ final class AppModel: ObservableObject {
     let history: HistoryStore
 
     let disk: DiskCleanupModel
+    let optimize: OptimizeModel
     let maintenance: MaintenanceModel
     let uninstaller: UninstallerModel
     let updater: UpdaterModel
@@ -100,6 +101,7 @@ final class AppModel: ObservableObject {
         self.privacy = PrivacyModel(settings: settings, ignoreList: ignore, history: history)
         self.permanentDelete = PermanentDeleteModel(settings: settings, history: history)
         self.health = HealthModel(settings: settings, cleanupHistory: history, activity: HealthHistoryStore())
+        self.optimize = OptimizeModel(settings: settings, ignoreList: ignore, history: history, health: self.health)
         self.menuBar = MenuBarController()
         self.diskUsage = FileSafety.rootVolume()
         AppModel.current = self
@@ -122,6 +124,12 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
+        optimize.$snapshot
+            .map { $0?.attentionCount }
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
         ignoreList.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -134,6 +142,7 @@ final class AppModel: ObservableObject {
 
         Publishers.MergeMany([
             disk.$isScanning.eraseToAnyPublisher(),
+            optimize.$isScanning.eraseToAnyPublisher(),
             maintenance.$isScanning.eraseToAnyPublisher(),
             uninstaller.$isScanning.eraseToAnyPublisher(),
             updater.$isScanning.eraseToAnyPublisher(),
@@ -245,6 +254,7 @@ final class AppModel: ObservableObject {
         }
         switch selectedModule {
         case .disk: disk.startScan()
+        case .optimize: optimize.startScan()
         case .maintenance: maintenance.startScan()
         case .uninstaller: uninstaller.startScan()
         case .updater: updater.startScan()
@@ -263,6 +273,7 @@ final class AppModel: ObservableObject {
         if isGlobalScanning { cancelGlobalScan(); return }
         switch selectedModule {
         case .disk: disk.cancel()
+        case .optimize: optimize.cancel()
         case .maintenance: maintenance.cancel()
         case .uninstaller: uninstaller.cancel()
         case .updater: updater.cancel()
@@ -276,7 +287,7 @@ final class AppModel: ObservableObject {
     // MARK: Global scan
 
     var isAnyModuleScanning: Bool {
-        disk.isScanning || maintenance.isScanning || uninstaller.isScanning || updater.isScanning || privacy.isScanning || extensions.isScanning || loginItems.isScanning
+        disk.isScanning || optimize.isScanning || maintenance.isScanning || uninstaller.isScanning || updater.isScanning || privacy.isScanning || extensions.isScanning || loginItems.isScanning
     }
 
     func startGlobalScan() {
@@ -285,6 +296,7 @@ final class AppModel: ObservableObject {
         globalProgress = 0
         globalPhase = L("Getting things ready…")
         disk.startScan()
+        optimize.startScan()
         maintenance.startScan()
         uninstaller.startScan()
         if settings.appUpdatesInGlobalScan { updater.startScan() }
@@ -298,8 +310,8 @@ final class AppModel: ObservableObject {
         globalTask = Task {
             while isAnyModuleScanning {
                 if Task.isCancelled { break }
-                let phases = [disk.isScanning ? disk.phase : "", maintenance.isScanning ? maintenance.phase : "", uninstaller.isScanning ? uninstaller.phase : "", updater.isScanning ? updater.phase : "", privacy.isScanning ? privacy.phase : "", extensions.isScanning ? extensions.phase : "", loginItems.isScanning ? loginItems.phase : ""].filter { !$0.isEmpty }
-                let values: [Double] = [disk.isScanning ? disk.progress : 1, maintenance.isScanning ? maintenance.progress : 1, uninstaller.isScanning ? uninstaller.progress : 1, updater.isScanning ? updater.progress : 1, privacy.isScanning ? privacy.progress : 1, extensions.isScanning ? extensions.progress : 1, loginItems.isScanning ? loginItems.progress : 1]
+                let phases = [disk.isScanning ? disk.phase : "", optimize.isScanning ? optimize.phase : "", maintenance.isScanning ? maintenance.phase : "", uninstaller.isScanning ? uninstaller.phase : "", updater.isScanning ? updater.phase : "", privacy.isScanning ? privacy.phase : "", extensions.isScanning ? extensions.phase : "", loginItems.isScanning ? loginItems.phase : ""].filter { !$0.isEmpty }
+                let values: [Double] = [disk.isScanning ? disk.progress : 1, optimize.isScanning ? optimize.progress : 1, maintenance.isScanning ? maintenance.progress : 1, uninstaller.isScanning ? uninstaller.progress : 1, updater.isScanning ? updater.progress : 1, privacy.isScanning ? privacy.progress : 1, extensions.isScanning ? extensions.progress : 1, loginItems.isScanning ? loginItems.progress : 1]
                 globalProgress = values.reduce(0, +) / Double(max(1, values.count))
                 if let current = phases.first { globalPhase = current }
                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -326,6 +338,7 @@ final class AppModel: ObservableObject {
 
     func cancelGlobalScan() {
         disk.cancel()
+        optimize.cancel()
         maintenance.cancel()
         uninstaller.cancel()
         updater.cancel()
@@ -353,18 +366,19 @@ final class AppModel: ObservableObject {
 
     var bytesMovedToTrash: Int64 {
         history.events.filter { event in
-            [ModuleID.disk, .maintenance, .uninstaller, .privacy].contains(event.module) && event.movedToTrash != false
+            [ModuleID.disk, .optimize, .maintenance, .uninstaller, .privacy].contains(event.module) && event.movedToTrash != false
         }.reduce(0) { $0 + $1.bytes }
     }
 
     var lastScanDate: Date? {
-        let dates = [disk.lastScan, maintenance.lastScan, uninstaller.lastScan, updater.lastScan, privacy.lastScan, extensions.lastScan, loginItems.lastScan, lastGlobalScan, settings.lastScan].compactMap { $0 }
+        let dates = [disk.lastScan, optimize.lastScan, maintenance.lastScan, uninstaller.lastScan, updater.lastScan, privacy.lastScan, extensions.lastScan, loginItems.lastScan, lastGlobalScan, settings.lastScan].compactMap { $0 }
         return dates.max()
     }
 
     var summaries: [ModuleSummary] {
         [
             ModuleSummary(id: .disk, bytes: disk.estimatedBytes, itemCount: disk.items.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected }.count, lastScan: disk.lastScan, note: disk.report == nil ? L("No scan results yet.") : disk.report?.coverageNote),
+            ModuleSummary(id: .optimize, bytes: optimize.snapshot?.reclaimableBytes ?? 0, itemCount: optimize.snapshot?.attentionCount ?? 0, lastScan: optimize.lastScan, note: optimize.snapshot.map { $0.attentionCount == 0 ? L("All clear") : ($0.attentionCount == 1 ? L("1 check needs attention") : L("%d checks need attention", $0.attentionCount)) } ?? L("No scan results yet.")),
             ModuleSummary(id: .maintenance, bytes: maintenance.estimatedBytes, itemCount: maintenance.findingCount, lastScan: maintenance.lastScan, note: maintenance.report == nil ? L("No scan results yet.") : maintenance.report?.coverageNote),
             ModuleSummary(id: .uninstaller, bytes: uninstaller.apps.reduce(0) { $0 + $1.size }, itemCount: uninstaller.apps.count, lastScan: uninstaller.lastScan, note: uninstaller.apps.isEmpty ? L("No scan results yet.") : nil),
             ModuleSummary(id: .updater, bytes: 0, itemCount: updater.availableRecords.count, lastScan: updater.lastScan, note: updater.lastScan == nil ? L("No scan results yet.") : Fmt.availableUpdates(updater.availableRecords.count)),
@@ -506,6 +520,7 @@ final class AppModel: ObservableObject {
     func ignore(_ item: ScanItem) {
         ignoreList.add(item.url)
         disk.removeFromReport(item)
+        optimize.removeFromReport(item)
         maintenance.removeFromReport(item)
         privacy.removeFromReport(item)
         uninstaller.removeFromLeftovers(item)

@@ -83,7 +83,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
-        popover.contentSize = NSSize(width: 368, height: 480)
+        popover.contentSize = NSSize(width: 368, height: 530)
         self.popover = popover
     }
 
@@ -93,6 +93,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             open: { [weak self] in self?.openMainWindow() },
             settings: { [weak self] in self?.openSettings() },
             scan: { [weak self] in self?.scan() },
+            optimize: { [weak self] in self?.optimize() },
             freeMemory: { [weak self] in self?.freeMemory() },
             eject: { [weak self] in self?.confirmEjectAll() },
             quit: { NSApp.terminate(nil) }
@@ -195,6 +196,14 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         app?.startGlobalScan()
     }
 
+    private func optimize() {
+        openMainWindow()
+        app?.select(.optimize)
+        if app?.optimize.snapshot == nil && app?.optimize.isScanning == false {
+            app?.optimize.startScan()
+        }
+    }
+
     private func freeMemory() {
         openMainWindow()
         app?.select(.health)
@@ -234,6 +243,7 @@ struct MenuBarActions {
     var open: () -> Void
     var settings: () -> Void
     var scan: () -> Void
+    var optimize: () -> Void
     var freeMemory: () -> Void
     var eject: () -> Void
     var quit: () -> Void

@@ -1232,6 +1232,148 @@ enum SelfTest {
 
             return "Deep scan rules, exclusions, build-artifact filter and Select All guard verified"
         }
+
+        runner.test("optimize diagnostics evaluate memory, thermal, Low Power Mode, disk headroom, startup load, caches and uptime") {
+            let healthySnap = HealthSnapshot(
+                cpu: CPUReading(usageFraction: 0.18, coreCount: 10, load1: 1.5, uptime: 2 * 86_400, warmedUp: true),
+                memory: MemoryReading(totalBytes: 16_000_000_000, usedBytes: 8_000_000_000, swapUsedBytes: 250_000_000, pressure: .normal),
+                volumes: [VolumeHealth(id: "/", name: "Macintosh HD", mountPath: "/", device: "disk3s1", totalBytes: 500_000_000_000, availableBytes: 250_000_000_000, isInternal: true, isRemovable: false, isEjectable: false, isReadOnly: false, filesystem: "APFS", driveID: nil, smartStatus: "Verified", isSystemVolume: true)]
+            )
+            let goodChecks = OptimizeScanner.evaluateChecks(OptimizeScanner.DiagnosticInput(
+                health: healthySnap,
+                isLowPowerMode: false,
+                thermalState: .nominal,
+                uptime: 2 * 86_400,
+                enabledUserAgents: 2,
+                invalidAgents: 0,
+                reclaimableBytes: 120_000_000,
+                trashBytes: 0,
+                localSnapshotCount: 0
+            ))
+            try expect(goodChecks.count == 8, "expected 8 optimize checks, got \(goodChecks.count)")
+            try expect(goodChecks.allSatisfy { $0.status == .good }, "healthy snapshot produced non-good checks: \(goodChecks.filter { $0.status != .good }.map(\.id))")
+
+            let strainedSnap = HealthSnapshot(
+                cpu: CPUReading(usageFraction: 0.82, coreCount: 8, load1: 14.0, uptime: 21 * 86_400, warmedUp: true),
+                memory: MemoryReading(totalBytes: 16_000_000_000, usedBytes: 14_500_000_000, swapUsedBytes: 7_000_000_000, pressure: .critical),
+                volumes: [VolumeHealth(id: "/", name: "Macintosh HD", mountPath: "/", device: "disk3s1", totalBytes: 500_000_000_000, availableBytes: 8_000_000_000, isInternal: true, isRemovable: false, isEjectable: false, isReadOnly: false, filesystem: "APFS", driveID: nil, smartStatus: "Verified", isSystemVolume: true)],
+                processes: [ProcessReading(pid: 99, name: "mds_stores", kernelName: "mds_stores", cpuPercent: 48.0, memoryBytes: 300_000_000)]
+            )
+            let strainedChecks = OptimizeScanner.evaluateChecks(OptimizeScanner.DiagnosticInput(
+                health: strainedSnap,
+                isLowPowerMode: true,
+                thermalState: .serious,
+                uptime: 21 * 86_400,
+                enabledUserAgents: 6,
+                invalidAgents: 2,
+                reclaimableBytes: 2_500_000_000,
+                trashBytes: 3_000_000_000,
+                localSnapshotCount: 3,
+                heavyApps: [
+                    ProcessReading(pid: 201, name: "BigA", bundleID: "com.example.a", isApplication: true, cpuPercent: 5, memoryBytes: 900_000_000, canManage: true),
+                    ProcessReading(pid: 202, name: "BigB", bundleID: "com.example.b", isApplication: true, cpuPercent: 5, memoryBytes: 800_000_000, canManage: true),
+                    ProcessReading(pid: 203, name: "BigC", bundleID: "com.example.c", isApplication: true, cpuPercent: 20, memoryBytes: 700_000_000, canManage: true)
+                ]
+            ))
+            let byID = Dictionary(uniqueKeysWithValues: strainedChecks.map { ($0.id, $0) })
+            try expect(byID["memory"]?.status == .critical, "memory check should be critical")
+            try expect(byID["cpu_thermal"]?.status == .attention, "cpu_thermal check should be attention under serious thermal")
+            try expect(byID["cpu_thermal"]?.detail.contains("mds_stores") == true, "cpu_thermal check should mention busy Spotlight indexer")
+            try expect(byID["low_power_mode"]?.status == .attention, "Low Power Mode should flag attention")
+            try expect(byID["disk_headroom"]?.status == .critical, "8 GB free should be critical")
+            try expect(byID["disk_headroom"]?.detail.contains("3") == true, "disk headroom should mention 3 local snapshots")
+            try expect(byID["startup_load"]?.status == .attention, "invalid/many startup agents should flag attention")
+            try expect(byID["caches_trash"]?.status == .attention, "large caches/trash should flag attention")
+            try expect(byID["running_apps"]?.status == .attention, "3 heavy background apps should flag attention")
+            try expect(byID["uptime"]?.status == .attention, "21 day uptime should flag attention")
+
+            let parsedSnaps = OptimizeScanner.parseLocalSnapshots("""
+            Snapshots for disk /:
+            com.apple.TimeMachine.2026-12-14-100000.local
+            com.apple.TimeMachine.2026-12-14-110000.local
+            """)
+            try expect(parsedSnaps.count == 2, "local snapshot parser returned \(parsedSnaps.count)")
+            return "8 checks, indexer attribution, and snapshot parser verified"
+        }
+
+        runner.test("optimize app ranking excludes protected apps and prioritizes heavy background apps") {
+            let apps: [ProcessReading] = [
+                ProcessReading(pid: 10, name: "Finder", bundleID: "com.apple.finder", isApplication: true, cpuPercent: 5, memoryBytes: 400_000_000, canManage: true),
+                ProcessReading(pid: 11, name: "Dock", bundleID: "com.apple.dock", isApplication: true, cpuPercent: 2, memoryBytes: 200_000_000, canManage: true),
+                ProcessReading(pid: 12, name: "Fettle", bundleID: "com.fettle.app", isApplication: true, cpuPercent: 1, memoryBytes: 150_000_000, canManage: false, isOwnProcess: true),
+                ProcessReading(pid: 13, name: "LightFront", bundleID: "com.example.front", isApplication: true, isFrontmost: true, cpuPercent: 1, memoryBytes: 100_000_000, canManage: true),
+                ProcessReading(pid: 14, name: "HeavyBG", bundleID: "com.example.heavy", isApplication: true, isFrontmost: false, cpuPercent: 35, memoryBytes: 2_000_000_000, canManage: true),
+                ProcessReading(pid: 15, name: "StuckApp", bundleID: "com.example.stuck", isApplication: true, isFrontmost: false, cpuPercent: 0, memoryBytes: 50_000_000, canManage: true, stillLaunching: true),
+                ProcessReading(pid: 16, name: "SystemTool", bundleID: "com.example.root", isApplication: true, cpuPercent: 10, memoryBytes: 900_000_000, canManage: false)
+            ]
+            let ranked = OptimizeScanner.heavyAppCandidates(from: apps)
+            try expect(!ranked.contains { $0.bundleID == "com.apple.finder" || $0.bundleID == "com.apple.dock" }, "Finder or Dock leaked into candidates")
+            try expect(!ranked.contains { $0.isOwnProcess || !$0.canManage }, "own or unmanageable process leaked")
+            try expect(ranked.map(\.name) == ["StuckApp", "HeavyBG", "LightFront"], "unexpected candidate order: \(ranked.map(\.name))")
+            return "excluded protected apps and ranked \(ranked.count) candidates"
+        }
+
+        runner.test("optimize scanner deduplicates invalid LaunchAgents, excludes Trash, and keeps selections safe") {
+            let fm = FileManager.default
+            let optCache = AppPaths.caches.appendingPathComponent("com.example.optcache", isDirectory: true)
+            let ignoredCache = AppPaths.caches.appendingPathComponent("com.example.optignored", isDirectory: true)
+            try fm.createDirectory(at: optCache, withIntermediateDirectories: true)
+            try fm.createDirectory(at: ignoredCache, withIntermediateDirectories: true)
+            try Data(repeating: 0x55, count: 16_000).write(to: optCache.appendingPathComponent("blob.bin"))
+            try Data(repeating: 0x55, count: 16_000).write(to: ignoredCache.appendingPathComponent("blob.bin"))
+            defer {
+                try? fm.removeItem(at: optCache)
+                try? fm.removeItem(at: ignoredCache)
+            }
+
+            let snap = OptimizeScanner.scan(
+                health: nil,
+                ignoreList: [ignoredCache.path],
+                progress: { _ in },
+                cancelled: { false }
+            )
+            try expect(snap.cleanupItems.contains { $0.url.lastPathComponent == "com.example.optcache" }, "optimize scanner missed cache")
+            try expect(!snap.cleanupItems.contains { $0.url.lastPathComponent == "com.example.optignored" }, "optimize scanner did not respect ignore list")
+            try expect(!snap.cleanupItems.contains { $0.category == .trash }, "optimize cleanupItems must never contain Trash")
+
+            // Invalid LaunchAgents in cleanupItems must not be duplicated in startupAgents.
+            let invalidPaths = Set(snap.cleanupItems.filter { $0.category == .invalidLaunchAgent }.map {
+                FileSafety.canonicalPathPreservingLastComponent($0.url.standardizedFileURL.path)
+            })
+            let agentPaths = Set(snap.startupAgents.compactMap(\.path).map {
+                FileSafety.canonicalPathPreservingLastComponent(URL(fileURLWithPath: $0).standardizedFileURL.path)
+            })
+            try expect(invalidPaths.isDisjoint(with: agentPaths), "invalid LaunchAgent duplicated across cleanup and startup lists")
+
+            // Cancellation safety.
+            let cancelled = OptimizeScanner.scan(health: nil, ignoreList: [], progress: { _ in }, cancelled: { true })
+            try expect(cancelled.cleanupItems.isEmpty, "cancelled optimize scan returned items")
+
+            // Select Safe Cleanup never selects apps, startup agents or system tasks.
+            try MainActor.assumeIsolated {
+                let settings = AppSettings()
+                let ignore = IgnoreListStore()
+                let history = HistoryStore()
+                let health = HealthModel(settings: settings, cleanupHistory: history, activity: HealthHistoryStore())
+                let model = OptimizeModel(settings: settings, ignoreList: ignore, history: history, health: health)
+                var populated = snap
+                populated.heavyApps = [
+                    ProcessReading(pid: 4242, name: "HeavyBG", bundleID: "com.example.heavy", isApplication: true, isFrontmost: false, cpuPercent: 20, memoryBytes: 800_000_000, canManage: true),
+                    ProcessReading(pid: 4243, name: "FrontApp", bundleID: "com.example.front", isApplication: true, isFrontmost: true, cpuPercent: 5, memoryBytes: 300_000_000, canManage: true)
+                ]
+                model.snapshot = populated
+                try expect(model.selectedCount == 0, "optimize selection must start empty")
+                model.selectSafeCleanup()
+                try expect(!model.selectedCleanupIDs.isEmpty, "selectSafeCleanup picked nothing")
+                try expect(model.selectedAppPIDs.isEmpty, "selectSafeCleanup must not auto-select apps")
+                try expect(model.selectedAgentIDs.isEmpty, "selectSafeCleanup must not auto-select startup agents")
+                try expect(model.selectedTaskIDs.isEmpty, "selectSafeCleanup must not auto-select system tasks")
+                model.selectBackgroundApps()
+                try expect(model.selectedAppPIDs == [4242], "selectBackgroundApps should exclude frontmost app")
+            }
+
+            return "deduplication, ignore list, Trash separation and safe selection guards verified"
+        }
     }
 }
 

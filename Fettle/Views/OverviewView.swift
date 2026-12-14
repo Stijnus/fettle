@@ -224,7 +224,7 @@ struct OverviewView: View {
                     .disabled(app.isGlobalScanning)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-                ForEach([ModuleID.health, .security, .disk, .maintenance, .uninstaller, .updater, .privacy, .extensions, .loginItems, .power], id: \.self) { module in
+                ForEach([ModuleID.health, .optimize, .security, .disk, .maintenance, .uninstaller, .updater, .privacy, .extensions, .loginItems, .power], id: \.self) { module in
                     ModuleStatusCard(module: module, summary: app.summary(for: module)) {
                         app.select(module)
                     }
@@ -319,6 +319,7 @@ struct OverviewView: View {
     private var quickActions: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: L("Quick actions"), subtitle: nil)
+            quickAction(icon: "speedometer", title: L("Speed up & optimize"), detail: app.optimize.snapshot.map { $0.attentionCount == 0 ? L("All clear") : L("%d to review", $0.attentionCount) } ?? L("Check slowdowns and free resources"), module: .optimize)
             quickAction(icon: "waveform.path.ecg", title: L("Open Mac Health"), detail: health.statusHeadline, module: .health)
             quickAction(icon: "arrow.triangle.2.circlepath", title: L("Check app updates"), detail: app.updater.lastScan == nil ? L("Not checked yet") : L("%d available", app.updater.availableRecords.count), module: .updater)
             quickAction(icon: "internaldrive", title: L("Open Disk Cleanup"), detail: L("Caches, logs and Trash"), module: .disk)
@@ -461,6 +462,9 @@ struct GlobalSearchResults: View {
         for record in app.updater.records where record.appName.localizedCaseInsensitiveContains(q) || record.bundleID.localizedCaseInsensitiveContains(q) || (record.latestVersion?.localizedCaseInsensitiveContains(q) ?? false) {
             let detail = record.latestVersion.map { "\(record.bundleID) · \($0)" } ?? record.bundleID
             results.append(Hit(id: "updater|\(record.id)", module: .updater, item: nil, name: record.appName, detail: detail, size: record.updateSize))
+        }
+        for check in app.optimize.snapshot?.checks ?? [] where check.title.localizedCaseInsensitiveContains(q) || check.detail.localizedCaseInsensitiveContains(q) || check.value.localizedCaseInsensitiveContains(q) {
+            results.append(Hit(id: "optcheck|\(check.id)", module: .optimize, item: nil, name: check.title, detail: "\(check.value) · \(check.detail)", size: nil))
         }
         return results
     }

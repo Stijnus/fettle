@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Modules
 
 enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
-    case overview, health, disk, maintenance, uninstaller, updater, extensions, power, security, loginItems, privacy, permanentDelete
+    case overview, health, disk, optimize, maintenance, uninstaller, updater, extensions, power, security, loginItems, privacy, permanentDelete
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         case .overview: return L("Overview")
         case .health: return L("Mac Health")
         case .disk: return L("Disk Cleanup")
+        case .optimize: return L("Optimize")
         case .maintenance: return L("Maintenance")
         case .uninstaller: return L("Uninstaller")
         case .updater: return L("App Updater")
@@ -29,6 +30,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         case .overview: return L("Your Mac at a glance")
         case .health: return L("Live CPU, memory, disk, battery and network readings")
         case .disk: return L("Caches, logs, crash reports, temporary files and Trash")
+        case .optimize: return L("Speed up your Mac: check bottlenecks, heavy apps, startup load and caches")
         case .maintenance: return L("Aliases, startup definitions and confirmed leftovers")
         case .uninstaller: return L("Apps and the files they leave behind")
         case .updater: return L("Available app updates and the Review step")
@@ -46,6 +48,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         case .overview: return "circle.grid.2x2.fill"
         case .health: return "waveform.path.ecg"
         case .disk: return "internaldrive.fill"
+        case .optimize: return "speedometer"
         case .maintenance: return "wrench.and.screwdriver.fill"
         case .uninstaller: return "trash.square.fill"
         case .updater: return "arrow.triangle.2.circlepath"
@@ -62,7 +65,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .overview: return .home
         case .health: return .monitor
-        case .disk, .maintenance: return .care
+        case .disk, .optimize, .maintenance: return .care
         case .uninstaller, .updater, .extensions: return .apps
         case .power, .security, .loginItems, .privacy: return .control
         case .permanentDelete: return .tools
@@ -74,6 +77,7 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable, Sendable {
         case .overview: return 1
         case .health: return 0
         case .disk: return 2
+        case .optimize: return nil
         case .maintenance: return 3
         case .uninstaller: return 4
         case .updater: return nil
@@ -388,7 +392,8 @@ struct HistoryEvent: Identifiable, Codable, Hashable, Sendable {
             "Move to Trash", "Repair selected…", "Empty Trash", "Permanent Delete",
             "Remove apps", "Leftovers from removed apps", "Open app updates",
             "Clear browser data", "Enable", "Disable", "Force Quit", "Quit Process",
-            "Quit Selected Apps", "Eject All", "Cancelled", "Failed",
+            "Quit Selected Apps", "Eject All", "Optimize Mac", "Optimize cleanup",
+            "Cancelled", "Failed",
             "Some items could not be removed", "Completed"
         ]
         var labels: [String: String] = [:]

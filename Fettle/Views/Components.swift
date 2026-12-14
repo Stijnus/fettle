@@ -297,7 +297,7 @@ extension ModuleID {
         case .overview, .health, .disk, .loginItems, .security: return Palette.accent
         case .maintenance: return Palette.amber
         case .uninstaller: return Palette.blue
-        case .updater, .power: return Palette.green
+        case .updater, .power, .optimize: return Palette.green
         case .privacy, .extensions: return Palette.violet
         case .permanentDelete: return Palette.coral
         }

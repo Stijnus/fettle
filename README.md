@@ -42,7 +42,7 @@
 
 ## Screens
 
-Fettle is one window with a sidebar: an overview, eleven care tools and a menu bar
+Fettle is one window with a sidebar: an overview, twelve care tools and a menu bar
 popover. Every screen is a real capture of the built app in light appearance — the
 Login Items and Maintenance lists use a sample account so no personal paths appear.
 A complete dark appearance and English/Dutch interface strings ship too.
@@ -92,6 +92,7 @@ The name is the promise: *in fine fettle* means in good health and good conditio
 | --- | --- |
 | **Overview** | Disk usage, the live Mac Health strip, last scan and results by module. One read-only **Scan** action, and a clear separation between estimated removable bytes, bytes moved to the Trash and macOS's reported free space. When a scan could not read something, Overview says so and the module shows the skipped path and reason. |
 | **Disk Cleanup** | User caches, old logs, crash reports, temporary files and the current user's Trash, grouped by category and location. A separate large-file view scans folders you choose. Trash is emptied only through its own confirmed action. |
+| **Optimize (Speed Up & Optimize)** | Checks real laptop bottlenecks — memory pressure and swap, CPU and thermal throttling (including Spotlight/Time Machine activity), Low Power Mode, disk headroom and local Time Machine snapshots, startup agents, caches and uptime — then lets you review and run safe, non-admin optimizations: quit heavy background apps, reversibly disable user LaunchAgents, move caches and broken startup plists to the Trash, and optionally refresh user Quick Look and Directory Service caches. Measures memory and free space before and after. |
 | **Maintenance** | Broken user-owned aliases, invalid personal LaunchAgents, broken preference lists and confirmed leftovers from removed apps. Every finding carries evidence; uncertain items stay informational. |
 | **Uninstaller** | Apps from `/Applications`, `~/Applications` and folders you add. Associated files are matched by exact bundle identifier only, including the `SDMHelpData` and Adobe AIR `ELS` leftover roots. Shared containers are excluded. A separate leftover scan covers apps that were already removed. |
 | **App Updater** | Reads the update feed each app publishes (Sparkle appcast) and recognises App Store and Apple apps. Shows current and latest versions, source, release date, update size and release notes, with a **Review** sheet to choose which updates to open. Fettle never downloads or runs an installer. |

@@ -30,7 +30,7 @@ struct MenuBarPopoverView: View {
             Divider().opacity(0.5)
             footer
         }
-        .frame(width: 368, height: 480)
+        .frame(width: 368, height: 530)
         .background(Palette.background(scheme))
         .preferredColorScheme(app.settings.appearance.colorScheme)
     }
@@ -190,8 +190,9 @@ struct MenuBarPopoverView: View {
     private var quickActions: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L("Quick actions")).font(.system(size: 9.5, weight: .semibold)).tracking(0.4).textCase(.uppercase).foregroundStyle(.secondary)
-            HStack(spacing: 6) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                 quickButton(icon: "sparkle.magnifyingglass", title: L("Scan")) { actions.scan() }
+                quickButton(icon: "speedometer", title: L("Speed Up & Optimize")) { actions.optimize() }
                 quickButton(icon: "wind", title: L("Quit Selected Apps")) { actions.freeMemory() }
                 quickButton(icon: "eject.fill", title: L("Eject All")) { actions.eject() }
             }

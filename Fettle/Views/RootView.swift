@@ -65,6 +65,7 @@ struct RootView: View {
     private var isCurrentScanning: Bool {
         switch app.selectedModule {
         case .disk: return app.disk.isScanning
+        case .optimize: return app.optimize.isScanning
         case .maintenance: return app.maintenance.isScanning
         case .uninstaller: return app.uninstaller.isScanning
         case .updater: return app.updater.isScanning
@@ -220,6 +221,9 @@ struct SidebarView: View {
         case .disk:
             let count = app.disk.items.filter { $0.category != .trash && !$0.isInformational && !$0.isProtected }.count
             return count > 0 ? "\(count)" : nil
+        case .optimize:
+            let count = app.optimize.snapshot?.attentionCount ?? 0
+            return count > 0 ? "\(count)" : nil
         case .maintenance:
             let count = app.maintenance.findingCount
             return count > 0 ? "\(count)" : nil
@@ -307,6 +311,8 @@ struct ModuleDetailView: View {
                 HealthView(model: app.health)
             case .disk:
                 DiskCleanupView(model: app.disk)
+            case .optimize:
+                OptimizeView(model: app.optimize)
             case .maintenance:
                 MaintenanceView(model: app.maintenance)
             case .uninstaller:
@@ -411,6 +417,7 @@ struct HelpView: View {
                             Text(L("Keyboard")).font(.system(size: 12.5, weight: .semibold))
                             Text(L("⌘1–⌘9 switch modules, and ⌘0 opens Mac Health.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                             Text(L("⌘⇧U opens App Updater.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            Text(L("⌘⇧O opens Speed Up & Optimize.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                             Text(L("⌘F searches the visible results.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                             Text(L("↑ and ↓ move through results. ⌘A selects all visible items.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                             Text(L("⌘R scans again. Escape cancels a scan or closes a sheet.")).font(.system(size: 11.5)).foregroundStyle(.secondary)

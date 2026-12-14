@@ -94,4 +94,7 @@ enum FsTool {
     static var pluginkitPath: String { "/usr/bin/pluginkit" }
     static var sfltoolPath: String { "/usr/bin/sfltool" }
     static var openPath: String { "/usr/bin/open" }
+    static var qlmanagePath: String { "/usr/bin/qlmanage" }
+    static var dscacheutilPath: String { "/usr/bin/dscacheutil" }
+    static var tmutilPath: String { "/usr/bin/tmutil" }
 }
