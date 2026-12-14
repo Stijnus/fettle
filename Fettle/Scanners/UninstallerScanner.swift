@@ -17,10 +17,6 @@ enum UninstallerScanner {
             roots = [URL(fileURLWithPath: "/Applications"), AppPaths.applications]
         }
         roots += extraFolders.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
-        if let override = ProcessInfo.processInfo.environment["FETTLE_APPS_ROOT"], !override.isEmpty,
-           let url = roots.first {
-            _ = url
-        }
         var seen = Set<String>()
         return roots.filter { seen.insert($0.standardizedFileURL.path).inserted }
     }

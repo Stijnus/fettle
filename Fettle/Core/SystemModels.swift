@@ -344,7 +344,9 @@ final class PermanentDeleteModel: ObservableObject {
             }.value
             let existingIDs = Set(self.items.map(\.id))
             self.items.append(contentsOf: processed.0.filter { !existingIDs.contains($0.id) })
-            self.refusals = processed.1
+            for line in processed.1 where !self.refusals.contains(line) {
+                self.refusals.append(line)
+            }
             self.isCalculating = false
             if !processed.1.isEmpty { self.toast(L("This location is protected")) }
         }

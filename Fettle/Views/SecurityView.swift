@@ -214,6 +214,9 @@ struct SecurityView: View {
                 .contextMenu { copyMenu(socket) }
                 Divider().opacity(0.3)
             }
+            if listeners.count > 300 {
+                emptyRow(L("Showing the first 300. Search to narrow the list."))
+            }
         }
     }
 

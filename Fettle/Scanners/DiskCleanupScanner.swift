@@ -93,6 +93,23 @@ enum DiskCleanupScanner {
         }
     }
 
+    private static func listChildren(of root: URL, category: ItemCategory, skipped: inout [SkippedItem]) -> [URL] {
+        switch FileSafety.childrenReportingErrors(of: root) {
+        case .success(let urls):
+            return urls
+        case .failure(let error):
+            if !FileSafety.isMissingFileError(error) {
+                skipped.append(SkippedItem(
+                    path: PathDisplay.short(root.path),
+                    reason: permissionReason(error),
+                    category: category,
+                    unreadable: true
+                ))
+            }
+            return []
+        }
+    }
+
     // MARK: User caches
 
     static func scanCaches(
@@ -102,7 +119,7 @@ enum DiskCleanupScanner {
         cancelled: @escaping @Sendable () -> Bool
     ) -> [ScanItem] {
         let root = AppPaths.caches
-        let children = FileSafety.children(of: root)
+        let children = listChildren(of: root, category: .cache, skipped: &skipped)
         var items: [ScanItem] = []
         let total = max(1, children.count)
         for (index, url) in children.enumerated() {
@@ -204,7 +221,7 @@ enum DiskCleanupScanner {
         var items: [ScanItem] = []
         let roots = [AppPaths.diagnosticReports, AppPaths.crashReporter]
         for root in roots {
-            for url in FileSafety.children(of: root) {
+            for url in listChildren(of: root, category: .crashReports, skipped: &skipped) {
                 if cancelled() { break }
                 if isIgnored(url, ignoreList) {
                     skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .crashReports))
@@ -241,7 +258,7 @@ enum DiskCleanupScanner {
         let temporaryRoots = [AppPaths.temporaryItems, AppPaths.tmpDirectory]
         let interestingExtensions: Set<String> = ["tmp", "temp", "partial", "crdownload", "download"]
         for root in temporaryRoots {
-            for url in FileSafety.children(of: root) {
+            for url in listChildren(of: root, category: .temporary, skipped: &skipped) {
                 if cancelled() { break }
                 let name = url.lastPathComponent
                 if name.hasPrefix("fettle-") { continue }
@@ -288,7 +305,7 @@ enum DiskCleanupScanner {
         cancelled: @escaping @Sendable () -> Bool
     ) -> [ScanItem] {
         var items: [ScanItem] = []
-        for url in FileSafety.children(of: root) {
+        for url in listChildren(of: root, category: .trash, skipped: &skipped) {
             if cancelled() { break }
             if isIgnored(url, ignoreList) {
                 skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("This folder is on the ignore list."), category: .trash))
@@ -360,7 +377,7 @@ enum DiskCleanupScanner {
         cancelled: @escaping @Sendable () -> Bool
     ) -> [ScanItem] {
         var items: [ScanItem] = []
-        for url in FileSafety.children(of: root) {
+        for url in listChildren(of: root, category: .temporary, skipped: &skipped) {
             if cancelled() { break }
             if isIgnored(url, ignoreList) { continue }
             if FileSafety.isSymbolicLink(url) { skipped.append(SkippedItem(path: PathDisplay.short(url.path), reason: L("Symbolic links"), category: .temporary)); continue }
@@ -475,10 +492,9 @@ enum DiskCleanupScanner {
     }
 
     static func permissionReason(_ error: Error?) -> String {
-        let nsError = error as NSError?
-        if nsError?.code == NSFileReadNoPermissionError || nsError?.code == 257 {
+        if let error, FileSafety.isPermissionError(error) {
             return L("Permission denied")
         }
-        return nsError?.localizedDescription ?? L("Permission denied")
+        return (error as NSError?)?.localizedDescription ?? L("Permission denied")
     }
 }

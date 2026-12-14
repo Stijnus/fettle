@@ -247,7 +247,8 @@ actor HealthSampler {
 
             var nameBuffer = [CChar](repeating: 0, count: 1024)
             let nameLength = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
-            var name = nameLength > 0 ? String(cString: nameBuffer) : ""
+            let kernelName = nameLength > 0 ? String(cString: nameBuffer) : ""
+            var name = kernelName
 
             var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
             let pathLength = proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
@@ -285,6 +286,7 @@ actor HealthSampler {
             readings.append(ProcessReading(
                 pid: pid,
                 name: name,
+                kernelName: kernelName,
                 path: path,
                 isApplication: false,
                 cpuPercent: min(cpuPercent, Double(max(1, ProcessInfo.processInfo.activeProcessorCount)) * 100),
@@ -460,7 +462,7 @@ actor HealthSampler {
             ?? id
         let size = (info["IOKitSize"] as? Int64) ?? Int64((info["Size"] as? Int) ?? 0)
         let solid = info["SolidState"] as? Bool ?? false
-        let temperature = (details["TEMPERATURE"] as? Int).map { Double($0) / 10.0 }
+        let temperature = Self.driveTemperatureCelsius(raw: intValue(details["TEMPERATURE"]))
         return DriveHealth(
             id: id,
             model: model,
@@ -477,6 +479,26 @@ actor HealthSampler {
             temperatureCelsius: temperature,
             volumeIDs: [volumeID]
         )
+    }
+
+    nonisolated static func driveTemperatureCelsius(raw: Int?) -> Double? {
+        guard let raw, raw > 0 else { return nil }
+        let celsius: Double
+        switch raw {
+        case 2000...4500:
+            // Deci-Kelvin (e.g. 3030 = 303.0 K = 29.85 °C)
+            celsius = Double(raw) / 10.0 - 273.15
+        case 200...450:
+            // Standard NVMe SMART Composite Temperature in Kelvin (e.g. 303 K = 29.85 °C)
+            celsius = Double(raw) - 273.15
+        case 1...120:
+            // Direct degrees Celsius
+            celsius = Double(raw)
+        default:
+            return nil
+        }
+        guard celsius >= -20 && celsius <= 120 else { return nil }
+        return celsius
     }
 
     nonisolated static func intValue(_ value: Any?) -> Int? {
@@ -598,6 +620,8 @@ actor HealthSampler {
     }
 
     private nonisolated static func networkCounters() -> [String: (received: UInt64, sent: UInt64)] {
+        let native = nativeNetworkCounters()
+        if !native.isEmpty { return native }
         let result = Shell.run("/usr/sbin/netstat", ["-ib"], timeout: 4)
         guard result.succeeded else { return [:] }
         var counters: [String: (received: UInt64, sent: UInt64)] = [:]
@@ -615,6 +639,58 @@ actor HealthSampler {
                 counters[name] = (max(existing.received, received), max(existing.sent, sent))
             } else {
                 counters[name] = (received, sent)
+            }
+        }
+        return counters
+    }
+
+    /// Reads 64-bit per-interface byte counters directly from the kernel routing
+    /// table (`NET_RT_IFLIST2`), avoiding spawning `netstat` on every health tick.
+    nonisolated static func nativeNetworkCounters() -> [String: (received: UInt64, sent: UInt64)] {
+        var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
+        var length = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &length, nil, 0) == 0, length > 0 else { return [:] }
+        var buffer = [UInt8](repeating: 0, count: length)
+        guard sysctl(&mib, UInt32(mib.count), &buffer, &length, nil, 0) == 0 else { return [:] }
+
+        let familyRel = MemoryLayout<sockaddr_dl>.offset(of: \sockaddr_dl.sdl_family) ?? 1
+        let nlenRel = MemoryLayout<sockaddr_dl>.offset(of: \sockaddr_dl.sdl_nlen) ?? 5
+        let dataRel = MemoryLayout<sockaddr_dl>.offset(of: \sockaddr_dl.sdl_data) ?? 8
+
+        var counters: [String: (received: UInt64, sent: UInt64)] = [:]
+        buffer.withUnsafeBytes { rawBuffer in
+            guard let base = rawBuffer.baseAddress else { return }
+            var offset = 0
+            while offset + MemoryLayout<if_msghdr>.size <= length {
+                let header = rawBuffer.loadUnaligned(fromByteOffset: offset, as: if_msghdr.self)
+                let msgLen = Int(header.ifm_msglen)
+                guard msgLen > 0, offset + msgLen <= length else { break }
+                if Int32(header.ifm_type) == RTM_IFINFO2, offset + MemoryLayout<if_msghdr2>.size <= offset + msgLen {
+                    let info = rawBuffer.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
+                    let dlOffset = offset + MemoryLayout<if_msghdr2>.size
+                    let dataOffset = dlOffset + dataRel
+                    if dataOffset <= offset + msgLen {
+                        let family = Int32(rawBuffer.load(fromByteOffset: dlOffset + familyRel, as: UInt8.self))
+                        if family == AF_LINK {
+                            let nameLen = Int(rawBuffer.load(fromByteOffset: dlOffset + nlenRel, as: UInt8.self))
+                            if nameLen > 0, dataOffset + nameLen <= offset + msgLen {
+                                let nameBytes = UnsafeBufferPointer(
+                                    start: base.advanced(by: dataOffset).assumingMemoryBound(to: UInt8.self),
+                                    count: nameLen
+                                )
+                                let name = String(decoding: nameBytes, as: UTF8.self)
+                                let received = info.ifm_data.ifi_ibytes
+                                let sent = info.ifm_data.ifi_obytes
+                                if let existing = counters[name] {
+                                    counters[name] = (max(existing.received, received), max(existing.sent, sent))
+                                } else {
+                                    counters[name] = (received, sent)
+                                }
+                            }
+                        }
+                    }
+                }
+                offset += msgLen
             }
         }
         return counters

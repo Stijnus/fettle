@@ -508,6 +508,7 @@ final class AppModel: ObservableObject {
         disk.removeFromReport(item)
         maintenance.removeFromReport(item)
         privacy.removeFromReport(item)
+        uninstaller.removeFromLeftovers(item)
         toast(L("Add to Ignore List") + ": " + item.name)
     }
 

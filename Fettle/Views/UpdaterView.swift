@@ -637,7 +637,12 @@ struct AppUpdateDetailSheet: View {
                 Button(L("Add to Ignore List")) { model.ignore(record); onClose() }
                     .buttonStyle(.borderless)
                 if record.status.isActionable {
-                    Button(record.actionTitle) { model.openSingle(record); onClose() }
+                    Button(record.actionTitle) {
+                        onClose()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            model.openSingle(record)
+                        }
+                    }
                         .buttonStyle(.borderedProminent)
                         .tint(Palette.accent)
                 }

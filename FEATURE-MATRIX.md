@@ -35,7 +35,7 @@ Legend for **Verified**:
 |---|---|---|
 | Overview | Disk usage, live Mac Health strip, persisted last scan, module summaries, Cleanup/Activity history tabs, one Scan action, and separate estimated-removable / moved-to-Trash / actual-free-space metrics (Empty Trash and Permanent Delete are not counted as moved to Trash) | UI reviewed; global scan logic reviewed |
 | Ignore list | Persistent JSON in `~/Library/Application Support/Fettle`; editable in Settings and from scan results; scans skip matching paths | Automated persistence; UI reviewed |
-| Cleanup reminders | Opt-in local notification, 3/7/14/30-day schedule with a weekly default, plus an opt-in low disk space alert at the nearest 10%-of-free-space threshold or a fixed 2–100 GB value | Permission flow implemented; delivery not exercised (needs user permission) |
+| Cleanup reminders | Opt-in local notification, 3/7/14/30-day schedule with a weekly default, plus an opt-in low disk space alert at the nearest 10%-of-disk-size threshold or a fixed 2–100 GB value | Permission flow implemented; delivery not exercised (needs user permission) |
 | Trash reminder | Opt-in threshold; 11 values from 500 MB to 100 GB, defaulting to 2 GB, checked after scans and scheduled | Implemented; delivery not exercised |
 | Notifications and sound | Permission request, sound on/off and named system sound; preview button | UI reviewed; sound selection implemented |
 | External-drive prompt | Opt-in prompt on `NSWorkspace.didMountNotification`; review-first external scan | Implemented; no physical external drive was attached for this build |

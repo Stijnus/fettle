@@ -116,6 +116,12 @@ struct LoginItemsView: View {
                                             refreshOnReturn = true; model.openSystemSettings()
                                         }
                                     }
+                                    if visibleBackground.count > 120 {
+                                        Text(L("Showing the first 120. Search to narrow the list."))
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.top, 4)
+                                    }
                                 }
                             }
                         }

@@ -101,9 +101,13 @@ enum ExtensionsScanner {
             notes.append(L("System extensions") + " — " + L("Unavailable"))
             return []
         }
+        return parseSystemExtensions(run.stdout)
+    }
+
+    static func parseSystemExtensions(_ output: String) -> [ExtensionRecord] {
         var records: [ExtensionRecord] = []
         var category = ""
-        for rawLine in run.stdout.components(separatedBy: .newlines) {
+        for rawLine in output.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("---") {
@@ -119,6 +123,7 @@ enum ExtensionsScanner {
             // separated by leading tabs stay in their original column slots.
             let parts = line.components(separatedBy: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count >= 4 else { continue }
+            let enabledMarker = parts[0]
             let team = parts[2]
             let bundleAndVersion = parts[3]
             guard let bundleID = bundleAndVersion.split(separator: " ").first.map(String.init) else { continue }
@@ -127,8 +132,17 @@ enum ExtensionsScanner {
                 version = String(bundleAndVersion[bundleAndVersion.index(after: start)..<end]).components(separatedBy: "/").first ?? ""
             }
             let name = parts.count > 4 ? parts[4] : bundleID
-            let state = parts.count > 5 ? parts[5] : ""
-            let enabled: Bool? = state.contains("activated") ? true : (state.contains("terminated") || state.contains("disabled") ? false : nil)
+            let state = (parts.count > 5 ? parts[5] : "").lowercased()
+            let enabled: Bool?
+            if state.contains("disabled") || state.contains("terminated") || state.contains("waiting for user") || state.contains("waiting to uninstall") {
+                enabled = false
+            } else if enabledMarker == "*" || state.contains("activated enabled") {
+                enabled = true
+            } else if state.contains("activated") {
+                enabled = true
+            } else {
+                enabled = nil
+            }
             records.append(ExtensionRecord(
                 id: "system|\(bundleID)",
                 name: name,

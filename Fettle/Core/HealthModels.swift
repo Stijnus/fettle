@@ -91,6 +91,7 @@ struct ProcessReading: Identifiable, Hashable, Sendable {
     var id: pid_t { pid }
     var pid: pid_t
     var name: String
+    var kernelName: String = ""
     var path: String?
     var bundleID: String?
     var isApplication: Bool = false

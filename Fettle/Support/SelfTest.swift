@@ -38,6 +38,7 @@ enum SelfTest {
         setenv("FETTLE_TRASH_DIR", root.appendingPathComponent(".Trash").path, 1)
         setenv("FETTLE_TMP_DIR", root.appendingPathComponent("tmp").path, 1)
         setenv("FETTLE_APPS_ROOT", root.appendingPathComponent("Applications").path, 1)
+        setenv("FETTLE_DEFAULTS_SUITE", "memory", 1)
 
         var runner = TestRunner()
         do {
@@ -662,7 +663,7 @@ enum SelfTest {
             """
             try Data(feedXML.utf8).write(to: feed)
 
-            func makeApp(_ name: String, bundleID: String, version: String, feedURL: String?, mas: Bool = false) throws -> URL {
+            func makeApp(_ name: String, bundleID: String, version: String, build: String = "100", feedURL: String?, mas: Bool = false) throws -> URL {
                 let contents = apps.appendingPathComponent("\(name).app/Contents", isDirectory: true)
                 try FileManager.default.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
                 try Data("x".utf8).write(to: contents.appendingPathComponent("MacOS/\(name)"))
@@ -670,7 +671,7 @@ enum SelfTest {
                     "CFBundleIdentifier": bundleID,
                     "CFBundleName": name,
                     "CFBundleShortVersionString": version,
-                    "CFBundleVersion": "100",
+                    "CFBundleVersion": build,
                     "CFBundlePackageType": "APPL"
                 ]
                 if let feedURL { info["SUFeedURL"] = feedURL }
@@ -714,7 +715,17 @@ enum SelfTest {
             let broken = result.records.first { $0.bundleID == "com.test.broken" }
             try expect(broken?.status == .failed, "broken feed not reported")
 
-            _ = try makeApp("UpdaterTest", bundleID: "com.test.updater", version: "2.0.1", feedURL: feed.absoluteString)
+            // Same shortVersion (2.0.1) with older build (100 < 201) should offer a build update.
+            _ = try makeApp("UpdaterTest", bundleID: "com.test.updater", version: "2.0.1", build: "100", feedURL: feed.absoluteString)
+            let buildOnly = runAsync {
+                await UpdaterScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
+            }
+            let buildRecord = buildOnly.records.first { $0.bundleID == "com.test.updater" }
+            try expect(buildRecord?.status == .available, "build-number-only update was missed")
+            try expect(buildRecord?.versionComparison == "2.0.1 (100) → 2.0.1 (201)", "build comparison formatting wrong: \(buildRecord?.versionComparison ?? "nil")")
+
+            // Matching both shortVersion and build reports up-to-date.
+            _ = try makeApp("UpdaterTest", bundleID: "com.test.updater", version: "2.0.1", build: "201", feedURL: feed.absoluteString)
             let rechecked = runAsync {
                 await UpdaterScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
             }
@@ -988,6 +999,150 @@ enum SelfTest {
             }
 
             return "safety, Trash symlink, .alias, BTM, lsof, alert IDs and mode switch verified"
+        }
+
+        runner.test("file safety blocks protected ancestors, own support folder and top-level home dirs") {
+            let blockedForPermanent = [
+                AppPaths.library,
+                AppPaths.applicationSupport,
+                AppPaths.safari,
+                AppPaths.appSupport,
+                AppPaths.appSupport.appendingPathComponent("history.json"),
+                AppPaths.applications,
+                paths.home.appendingPathComponent("Documents", isDirectory: true),
+                paths.home.appendingPathComponent("Desktop", isDirectory: true),
+            ]
+            for url in blockedForPermanent {
+                try expect(!FileSafety.isPathAllowed(url, scope: .permanentDelete), "permanentDelete allowed protected path: \(url.path)")
+            }
+            try expect(!FileSafety.isPathAllowed(AppPaths.appSupport, scope: .diskCleanup), "diskCleanup allowed Fettle appSupport")
+            try expect(FileSafety.isPathAllowed(paths.home.appendingPathComponent("Documents/keep.txt"), scope: .permanentDelete), "file inside Documents was wrongly blocked")
+            return "\(blockedForPermanent.count) protected roots refused"
+        }
+
+        runner.test("disk cleanup reports unreadable Trash instead of showing 0 KB") {
+            try FileManager.default.createDirectory(at: AppPaths.trash, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: AppPaths.trash.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: AppPaths.trash.path) }
+            var skipped: [SkippedItem] = []
+            _ = DiskCleanupScanner.scanTrash(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(skipped.contains { $0.unreadable == true && $0.category == .trash }, "unreadable Trash was silently skipped")
+            return "unreadable Trash reported"
+        }
+
+        runner.test("drive temperature converts NVMe Kelvin, deci-Kelvin and Celsius") {
+            let ambient = HealthSampler.driveTemperatureCelsius(raw: 303)
+            try expect(ambient != nil && abs(ambient! - 29.85) < 0.05, "Kelvin 303 wrong: \(String(describing: ambient))")
+            let hot = HealthSampler.driveTemperatureCelsius(raw: 353)
+            try expect(hot != nil && abs(hot! - 79.85) < 0.05, "Kelvin 353 wrong: \(String(describing: hot))")
+            let deci = HealthSampler.driveTemperatureCelsius(raw: 3030)
+            try expect(deci != nil && abs(deci! - 29.85) < 0.05, "deci-Kelvin 3030 wrong: \(String(describing: deci))")
+            try expect(HealthSampler.driveTemperatureCelsius(raw: 38) == 38.0, "direct Celsius wrong")
+            try expect(HealthSampler.driveTemperatureCelsius(raw: 0) == nil, "zero temperature should be nil")
+            try expect(HealthSampler.driveTemperatureCelsius(raw: 99_999) == nil, "out-of-range temperature should be nil")
+            let nativeNet = HealthSampler.nativeNetworkCounters()
+            try expect(!nativeNet.isEmpty, "native sysctl network counters returned empty")
+            return "NVMe Kelvin/deci-Kelvin/Celsius and native network counters verified"
+        }
+
+        runner.test("system extension parser handles disabled, terminated and waiting states") {
+            let output = [
+                "4 extension(s)",
+                "--- com.apple.system_extension.network_extension",
+                "enabled\tactive\tteamID\tbundleID (version)\tname\t[state]",
+                "*\t*\tTEAM1\tcom.example.active (1.2/12)\tActiveExt\t[activated enabled]",
+                "\t\tTEAM1\tcom.example.disabled (1.0/1)\tDisabledExt\t[activated disabled]",
+                "\t\tTEAM1\tcom.example.wait (1.0/1)\tWaitExt\t[activated waiting for user]",
+                "\t\tTEAM1\tcom.example.term (1.0/1)\tTermExt\t[terminated waiting to uninstall on reboot]"
+            ].joined(separator: "\n")
+            let parsed = ExtensionsScanner.parseSystemExtensions(output)
+            try expect(parsed.count == 4, "expected 4 system extensions, got \(parsed.count)")
+            let byName = Dictionary(uniqueKeysWithValues: parsed.map { ($0.name, $0.enabled) })
+            try expect(byName["ActiveExt"] == true, "active extension should be enabled")
+            try expect(byName["DisabledExt"] == false, "disabled extension wrongly marked enabled")
+            try expect(byName["WaitExt"] == false, "waiting-for-user extension wrongly marked enabled")
+            try expect(byName["TermExt"] == false, "terminated extension wrongly marked enabled")
+            return "4 states parsed accurately"
+        }
+
+        runner.test("maintenance keeps unmounted volume links informational and skips macOS plists") {
+            let externalLink = paths.home.appendingPathComponent("Desktop/External Volume Link")
+            try? FileManager.default.removeItem(at: externalLink)
+            try FileManager.default.createSymbolicLink(atPath: externalLink.path, withDestinationPath: "/Volumes/FettleUnmountedDisk/data")
+            let loginwindowPlist = AppPaths.preferences.appendingPathComponent("loginwindow.plist")
+            let fettlePlist = AppPaths.preferences.appendingPathComponent("com.fettle.app.plist")
+            try Data("corrupt".utf8).write(to: loginwindowPlist)
+            try Data("corrupt".utf8).write(to: fettlePlist)
+            defer {
+                try? FileManager.default.removeItem(at: externalLink)
+                try? FileManager.default.removeItem(at: loginwindowPlist)
+                try? FileManager.default.removeItem(at: fettlePlist)
+            }
+            var aliasSkipped: [SkippedItem] = []
+            let aliases = MaintenanceScanner.scanAliases(ignoreList: [], skipped: &aliasSkipped, cancelled: { false })
+            let extFinding = aliases.first { $0.url.lastPathComponent == "External Volume Link" }
+            try expect(extFinding != nil && extFinding?.isInformational == true, "unmounted volume symlink was not kept informational")
+            var prefSkipped: [SkippedItem] = []
+            let brokenPrefs = MaintenanceScanner.scanBrokenPreferences(ignoreList: [], skipped: &prefSkipped, cancelled: { false })
+            try expect(!brokenPrefs.contains { $0.url.lastPathComponent == "loginwindow.plist" }, "loginwindow.plist should be skipped")
+            try expect(!brokenPrefs.contains { $0.url.lastPathComponent == "com.fettle.app.plist" }, "com.fettle.app.plist should be skipped")
+            return "unmounted link informational; system/Fettle plists excluded"
+        }
+
+        runner.test("privacy scanner uses macOS Firefox cache, preserves session backups and honours ignore list") {
+            let profile = AppPaths.applicationSupport.appendingPathComponent("Firefox/Profiles/test.default-release", isDirectory: true)
+            let sessionBackup = profile.appendingPathComponent("sessionstore-backups/recovery.jsonlz4")
+            let macCache = AppPaths.caches.appendingPathComponent("Firefox/Profiles/test.default-release/cache2/entries/item.bin")
+            try FileManager.default.createDirectory(at: sessionBackup.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: macCache.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("tabs".utf8).write(to: sessionBackup)
+            try Data("cached".utf8).write(to: macCache)
+            var skipped: [SkippedItem] = []
+            let firefox = PrivacyScanner.scanFirefox(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(firefox.items.contains { $0.category == .browserCache && $0.path.contains("/Library/Caches/Firefox/") }, "macOS Firefox cache2 not found")
+            try expect(!firefox.items.contains { $0.path.contains("sessionstore-backups") }, "sessionstore-backups must not be offered for deletion")
+
+            // Clearing download history must respect ignoreList.
+            let safariPlist = paths.home.appendingPathComponent("Library/Safari/Downloads.plist")
+            if let fp = FileSafety.fingerprint(of: safariPlist) {
+                let item = ScanItem.make(url: safariPlist, category: .downloadHistory, size: fp.size, fingerprint: fp, location: "Safari", bundleID: "com.apple.Safari", scope: .privacy)
+                let ignored = PrivacyScanner.clearDownloadHistory(item: item, ignoreList: [safariPlist.path])
+                try expect(!ignored.success && ignored.skipped, "clearDownloadHistory did not respect ignoreList")
+            }
+            return "Firefox cache2, sessionstore preservation and ignoreList verified"
+        }
+
+        runner.test("security update checks report unknown when SoftwareUpdate plist is unreadable") {
+            let unreadable = SecurityReader.updateChecks(softwareUpdate: nil, commerce: nil, softwareUpdateUnreadable: true)
+            try expect(unreadable.count >= 2, "expected at least 2 update checks")
+            try expect(unreadable[0].status == .unknown && unreadable[1].status == .unknown, "unreadable SoftwareUpdate plist should return unknown")
+            return "unreadable plist reports unknown"
+        }
+
+        runner.test("process identity matching uses kernelName and Shell honours cancellation") {
+            let sleeper = Process()
+            sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            sleeper.arguments = ["15"]
+            try sleeper.run()
+            defer {
+                sleeper.terminate()
+                sleeper.waitUntilExit()
+            }
+            let reading = ProcessReading(
+                pid: sleeper.processIdentifier,
+                name: "Friendly Renamed Display",
+                kernelName: "sleep",
+                path: "/bin/sleep",
+                isApplication: false,
+                canManage: true
+            )
+            try expect(ProcessActions.stillMatches(reading), "stillMatches failed when display name differed from kernelName")
+
+            let start = Date()
+            let cancelledRun = Shell.run("/bin/sleep", ["10"], timeout: 10, cancelled: { true })
+            let elapsed = Date().timeIntervalSince(start)
+            try expect(!cancelledRun.succeeded && !cancelledRun.timedOut && elapsed < 1.0, "Shell.run did not honour immediate cancellation (elapsed=\(elapsed))")
+            return "kernelName match and Shell cancellation verified"
         }
     }
 }

@@ -99,9 +99,6 @@ struct MaintenanceView: View {
         .overlay(alignment: .bottom) {
             if let toast = model.toast { ToastView(text: toast).padding(.bottom, 70) }
         }
-        .task {
-            if model.report == nil && !model.isScanning { model.startScan() }
-        }
     }
 
     private var stats: some View {

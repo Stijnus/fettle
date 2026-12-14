@@ -28,8 +28,8 @@ APP="build/Fettle.app/Contents/MacOS/Fettle"
 RAW="${RAW_DIR:-/tmp/fettle-screenshots}"; RAW="${RAW%/}"
 OUT="docs/screenshots"
 BUNDLE_ID="com.fettle.app"
-REQUEST="/tmp/fettle-preview-request.json"   # fixed by AppPreview.installIfRequested()
 DEMO_HOME="${TMPDIR:-/tmp}"; DEMO_HOME="$(cd "$DEMO_HOME" && pwd -P)/fettle-demo-home"
+REQUEST="$(dirname "$DEMO_HOME")/fettle-preview-request-$$.json"
 
 if [ ! -x "$APP" ]; then
     echo "Build the app first: make" >&2
@@ -67,7 +67,7 @@ mkdir -p "$RAW" "$OUT"
 # two valid), and three app identifiers that left preferences behind. Nothing
 # here exists on the machine and nothing is outside the demo folder.
 make_demo_home() {
-    rm -rf "$DEMO_HOME"
+    rm -rf "$DEMO_HOME" "$REQUEST"
     mkdir -p "$DEMO_HOME/Library/LaunchAgents" "$DEMO_HOME/Library/Preferences" \
              "$DEMO_HOME/Library/HTTPStorages" "$DEMO_HOME/Library/Application Support" \
              "$DEMO_HOME/Library/Caches"
@@ -123,7 +123,7 @@ restore() {
         defaults import "$BUNDLE_ID" "$backup" 2>/dev/null
         rm -f "$backup"
     fi
-    rm -rf "$DEMO_HOME"
+    rm -rf "$DEMO_HOME" "$REQUEST"
 }
 trap restore EXIT INT TERM
 
@@ -150,7 +150,7 @@ PY
     if [ "$home" = "demo" ]; then
         envs=(FETTLE_HOME="$DEMO_HOME")
     fi
-    env ${envs[@]+"${envs[@]}"} FETTLE_LANG=english FETTLE_APPEARANCE=light "$APP" --ui-preview >/dev/null 2>&1 &
+    env ${envs[@]+"${envs[@]}"} FETTLE_LANG=english FETTLE_APPEARANCE=light "$APP" --ui-preview --preview-request "$REQUEST" >/dev/null 2>&1 &
     local pid=$!
     for _ in $(seq 1 $((delay + 30))); do
         [ -f "$out" ] && { sleep 0.4; break; }

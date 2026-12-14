@@ -239,6 +239,10 @@ enum PrivacyScanner {
                 for cache in caches {
                     items += add(file: profileURL.appendingPathComponent(cache), category: .browserCache, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
                 }
+                // On macOS, Chromium stores its main HTTP disk cache under ~/Library/Caches.
+                for macCache in chromiumSystemCachePaths(browser: browser, profileName: profileName) {
+                    items += add(file: macCache, category: .browserCache, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
+                }
                 let cookies = ["Cookies", "Network/Cookies"]
                 for cookie in cookies {
                     items += add(file: profileURL.appendingPathComponent(cookie), category: .cookies, browser: browser, profile: profileName, running: running, location: location, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
@@ -253,6 +257,23 @@ enum PrivacyScanner {
             }
         }
         return (items, profiles)
+    }
+
+    private static func chromiumSystemCachePaths(browser: BrowserKind, profileName: String) -> [URL] {
+        let base: URL
+        switch browser {
+        case .chrome:
+            base = AppPaths.caches.appendingPathComponent("Google/Chrome/\(profileName)", isDirectory: true)
+            return [base.appendingPathComponent("Cache"), base.appendingPathComponent("Code Cache")]
+        case .edge:
+            base = AppPaths.caches.appendingPathComponent("Microsoft Edge/\(profileName)", isDirectory: true)
+            return [base.appendingPathComponent("Cache"), base.appendingPathComponent("Code Cache")]
+        case .opera:
+            let root = AppPaths.caches.appendingPathComponent("com.operasoftware.Opera", isDirectory: true)
+            return [root.appendingPathComponent("Cache"), root.appendingPathComponent("\(profileName)/Cache")]
+        default:
+            return []
+        }
     }
 
     // MARK: Firefox
@@ -286,11 +307,16 @@ enum PrivacyScanner {
                 isRunning: running
             ))
             let location = "Firefox — \(profileName)"
+            // On macOS, Firefox stores cache2 under ~/Library/Caches/Firefox/Profiles/<profile>/cache2;
+            // keep the profile-directory fallback for custom/fixture profiles.
+            let macFirefoxCache = AppPaths.caches.appendingPathComponent("Firefox/Profiles/\(profileName)/cache2", isDirectory: true)
+            items += add(file: macFirefoxCache, category: .browserCache, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
             items += add(file: profileURL.appendingPathComponent("cache2"), category: .browserCache, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing cache does not sign you out."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
             items += add(file: profileURL.appendingPathComponent("cookies.sqlite"), category: .cookies, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
             items += add(file: profileURL.appendingPathComponent("places.sqlite"), category: .browsingHistory, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing history removes the list of sites you visited. You stay signed in."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
             items += add(file: profileURL.appendingPathComponent("places.sqlite"), category: .downloadHistory, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Downloaded files are kept. Only the list of downloads is cleared."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
-            for website in ["storage", "IndexedDB", "sessionstore-backups"] {
+            // Keep sessionstore-backups out of website data so open-tab recovery is never lost.
+            for website in ["storage", "IndexedDB"] {
                 items += add(file: profileURL.appendingPathComponent(website), category: .websiteData, browser: .firefox, profile: profileName, running: running, location: location, detail: L("Clearing this data will sign you out of websites."), ignoreList: ignoreList, skipped: &skipped, cancelled: cancelled)
             }
         }
@@ -425,13 +451,13 @@ enum PrivacyScanner {
 
     /// Clears visits and unbookmarked places inside places.sqlite. The file is
     /// never moved, because it also holds the person's bookmarks.
-    static func clearFirefoxHistory(item: ScanItem) -> ItemResult {
+    static func clearFirefoxHistory(item: ScanItem, ignoreList: [String] = []) -> ItemResult {
         if SystemActions.isRunning(bundleID: BrowserKind.firefox.bundleID) {
             return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: L("This browser is running. Quit it and rescan before clearing history or cookies."), bytes: 0)
         }
         // The database is edited in place, so a change made by clearing download
         // records just before is expected; every other check still applies.
-        if let error = FileSafety.validate(item, scope: .privacy), error != .changed {
+        if let error = FileSafety.validate(item, scope: .privacy, ignoreList: ignoreList), error != .changed {
             return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: error.localizedDescription, bytes: 0)
         }
         let sql = "PRAGMA busy_timeout=3000; BEGIN; DELETE FROM moz_historyvisits; DELETE FROM moz_inputhistory; DELETE FROM moz_places WHERE foreign_count = 0 AND id NOT IN (SELECT fk FROM moz_bookmarks WHERE fk IS NOT NULL); COMMIT;"
@@ -441,14 +467,14 @@ enum PrivacyScanner {
 
     // MARK: Clearing download history
 
-    static func clearDownloadHistory(item: ScanItem) -> ItemResult {
+    static func clearDownloadHistory(item: ScanItem, ignoreList: [String] = []) -> ItemResult {
         guard let browser = BrowserKind.allCases.first(where: { $0.bundleID == item.bundleID }) else {
             return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: L("Unsupported"), bytes: 0)
         }
         if SystemActions.isRunning(bundleID: browser.bundleID) {
             return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: L("This browser is running. Quit it and rescan before clearing history or cookies."), bytes: 0)
         }
-        if let error = FileSafety.validate(item, scope: .privacy) {
+        if let error = FileSafety.validate(item, scope: .privacy, ignoreList: ignoreList) {
             return ItemResult(path: item.path, name: item.name, category: item.category, success: false, skipped: true, message: error.localizedDescription, bytes: 0)
         }
         switch browser {

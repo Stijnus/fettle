@@ -8,7 +8,6 @@ struct DiskCleanupView: View {
     @State private var detailItem: ScanItem?
     @State private var showSkipped = false
     @State private var showDrivePicker = false
-    @State private var showProtectedInfo = false
 
     private var visibleItems: [ScanItem] {
         model.filteredItems(query: app.searchText)

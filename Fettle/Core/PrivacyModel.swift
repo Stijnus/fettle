@@ -170,13 +170,13 @@ final class PrivacyModel: ObservableObject {
             for item in ordered {
                 if item.category == .downloadHistory {
                     results.append(await Task.detached(priority: .userInitiated) {
-                        PrivacyScanner.clearDownloadHistory(item: item)
+                        PrivacyScanner.clearDownloadHistory(item: item, ignoreList: ignore)
                     }.value)
                     continue
                 }
                 if PrivacyScanner.isFirefoxHistory(item) {
                     results.append(await Task.detached(priority: .userInitiated) {
-                        PrivacyScanner.clearFirefoxHistory(item: item)
+                        PrivacyScanner.clearFirefoxHistory(item: item, ignoreList: ignore)
                     }.value)
                     continue
                 }

@@ -237,17 +237,27 @@ enum FileSafety {
         let home = canonicalPath(AppPaths.home.path)
         for relative in forbiddenUserPrefixes {
             let forbidden = home + "/" + relative
-            if isInside(path, root: forbidden) { return false }
+            // Block both targets inside a protected path AND ancestors that
+            // would recursively delete a protected path (e.g. ~/Library).
+            if isInside(path, root: forbidden) || isInside(forbidden, root: path) { return false }
         }
-        // Never touch our own app bundle or its data.
+        // Never touch our own app bundle or its data (or an ancestor containing them).
         let own = canonicalPath(Bundle.main.bundleURL.standardizedFileURL.path)
-        if isInside(path, root: own) { return false }
+        if isInside(path, root: own) || isInside(own, root: path) { return false }
+        let ownSupport = canonicalPath(AppPaths.appSupport.path)
+        if isInside(path, root: ownSupport) || isInside(ownSupport, root: path) { return false }
         if path == home { return false }
         if scope == .permanentDelete {
             // Applications may be removed through the Uninstaller, never through the shredder.
-            if isInside(path, root: "/Applications") { return false }
+            if isInside(path, root: "/Applications") || isInside(path, root: canonicalPath(AppPaths.applications.path)) { return false }
             if path == "/Users" || path == "/Volumes" || path == "/Users/Shared" { return false }
             if path.hasPrefix("/Volumes/") && path.split(separator: "/").count <= 2 { return false }
+            // Never permanently delete top-level standard home directories themselves
+            // (files and subfolders inside them remain individually deletable).
+            let protectedHomeFolders = ["Library", "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", "Applications"]
+            for folder in protectedHomeFolders where path == home + "/" + folder {
+                return false
+            }
         }
         return true
     }
@@ -431,6 +441,49 @@ enum FileSafety {
 
     static func children(of directory: URL) -> [URL] {
         (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey, .totalFileAllocatedSizeKey], options: [])) ?? []
+    }
+
+    static func childrenReportingErrors(of directory: URL) -> Result<[URL], Error> {
+        do {
+            let urls = try FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey, .totalFileAllocatedSizeKey],
+                options: []
+            )
+            return .success(urls)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    static func isMissingFileError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain && (nsError.code == NSFileReadNoSuchFileError || nsError.code == NSFileNoSuchFileError) {
+            return true
+        }
+        if nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(ENOENT) {
+            return true
+        }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError,
+           underlying.domain == NSPOSIXErrorDomain && underlying.code == Int(ENOENT) {
+            return true
+        }
+        return false
+    }
+
+    static func isPermissionError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain && (nsError.code == NSFileReadNoPermissionError || nsError.code == 257) {
+            return true
+        }
+        if nsError.domain == NSPOSIXErrorDomain && (nsError.code == Int(EACCES) || nsError.code == Int(EPERM)) {
+            return true
+        }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError,
+           underlying.domain == NSPOSIXErrorDomain && (underlying.code == Int(EACCES) || underlying.code == Int(EPERM)) {
+            return true
+        }
+        return false
     }
 
     static func isOlderThan(_ url: URL, days: Double) -> Bool {

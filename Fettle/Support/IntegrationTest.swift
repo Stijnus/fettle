@@ -9,8 +9,15 @@ enum IntegrationTest {
         setenv("FETTLE_TRASH_DIR", home.appendingPathComponent(".Trash").path, 1)
         setenv("FETTLE_TMP_DIR", home.appendingPathComponent("tmp").path, 1)
         setenv("FETTLE_APPS_ROOT", home.appendingPathComponent("Applications").path, 1)
+        setenv("FETTLE_DEFAULTS_SUITE", "memory", 1)
+        func cleanup() {
+            if ProcessInfo.processInfo.environment["FETTLE_KEEP"] == nil {
+                try? FileManager.default.removeItem(at: home)
+            }
+        }
         do { try Fixture.build(home: home) } catch {
             print("FAIL fixture: \(error)")
+            cleanup()
             exit(1)
         }
         MainActor.assumeIsolated {
@@ -140,8 +147,11 @@ enum IntegrationTest {
 
                 let deleteFile = home.appendingPathComponent("Documents/integration-delete.txt")
                 try? Data("delete".utf8).write(to: deleteFile)
-                app.permanentDelete.add(urls: [deleteFile])
+                app.permanentDelete.add(urls: [URL(fileURLWithPath: "/System")])
                 await waitUntil { !app.permanentDelete.isCalculating }
+                app.permanentDelete.add(urls: [URL(fileURLWithPath: "/Applications"), deleteFile])
+                await waitUntil { !app.permanentDelete.isCalculating }
+                check(app.permanentDelete.refusals.count == 2, "permanent delete did not preserve refusals across adds (got \(app.permanentDelete.refusals.count))")
                 app.permanentDelete.requestDelete()
                 if let request = app.permanentDelete.confirmation {
                     app.permanentDelete.performConfirmed(request)
@@ -248,11 +258,13 @@ enum IntegrationTest {
                 check(!app.loginItemStatus.isEmpty, "login item status was empty")
                 check(!app.history.events.isEmpty, "history was not recorded")
                 let report: [String: Any] = ["passed": failures.isEmpty, "failures": failures, "history": app.history.events.count]
+                let reportURL = FileManager.default.temporaryDirectory.appendingPathComponent("fettle-integration.json")
                 if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
-                    try? data.write(to: URL(fileURLWithPath: "/tmp/fettle-integration.json"))
+                    try? data.write(to: reportURL, options: .atomic)
                 }
+                cleanup()
                 if failures.isEmpty {
-                    print("Integration test passed (\(app.history.events.count) history events)")
+                    print("Integration test passed (\(app.history.events.count) history events) — \(reportURL.path)")
                     exit(0)
                 } else {
                     for failure in failures { print("FAIL \(failure)") }

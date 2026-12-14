@@ -93,7 +93,7 @@ enum PowerReader {
         }()
         let swap = Shell.run("/usr/sbin/sysctl", ["vm.swapusage"], timeout: 5)
         var swapUsed: String?
-        if swap.succeeded, let range = swap.stdout.range(of: #"used = [0-9.,]+[KMG]?"#, options: .regularExpression) {
+        if swap.succeeded, let range = swap.stdout.range(of: #"used = [0-9.,]+[KMGTPB]?"#, options: .regularExpression) {
             swapUsed = String(swap.stdout[range]).replacingOccurrences(of: "used = ", with: "")
         }
 

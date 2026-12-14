@@ -183,7 +183,7 @@ final class UninstallerModel: ObservableObject {
         let running = chosenApps.filter { $0.isRunning }
         var message = L("The apps and the items you selected will be moved to the Trash. Shared containers and files that do not exactly match an app's bundle identifier are left in place.")
         if !running.isEmpty {
-            message += "\n\n" + L("This app is still running. Quit it and rescan before removing it.")
+            message += "\n\n" + L("Running apps will be asked to quit first. If an app does not quit, it and its files will be skipped.")
         }
         confirmation = ConfirmationRequest(
             title: L("Remove %d apps and %d associated items?", appItems.count, assocItems.count),
@@ -229,7 +229,7 @@ final class UninstallerModel: ObservableObject {
                 _ = SystemActions.quit(bundleID: app.bundleID)
             }
             if !runningApps.isEmpty {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
             }
             // An app that is still running keeps its bundle and all of its files.
             let stillRunning = Set(runningApps.filter { SystemActions.isRunning(appAt: $0.bundleURL) || SystemActions.isRunning(bundleID: $0.bundleID) }.map { $0.bundleID })
@@ -242,7 +242,12 @@ final class UninstallerModel: ObservableObject {
                 return stillRunning.contains(id)
             }.map { ItemResult(path: $0.path, name: $0.name, category: $0.category, success: false, skipped: true, message: SafetyError.running.localizedDescription, bytes: 0) }
             var outcome = await Task.detached(priority: .userInitiated) {
-                FileSafety.moveToTrash(movable, scope: .uninstaller, extraRoots: roots, ignoreList: ignore)
+                for item in movable where item.category == .appLaunchAgent {
+                    if FileSafety.validate(item, scope: .uninstaller, extraRoots: roots, ignoreList: ignore) == nil {
+                        LoginItemsScanner.unloadUserLaunchAgent(at: item.url)
+                    }
+                }
+                return FileSafety.moveToTrash(movable, scope: .uninstaller, extraRoots: roots, ignoreList: ignore)
             }.value
             outcome.results += held
             self.isWorking = false
@@ -297,6 +302,27 @@ final class UninstallerModel: ObservableObject {
         guard isSelectable(app) else { return }
         _ = SystemActions.quit(bundleID: app.bundleID)
         toast(L("Quit App"))
+        Task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            let stillRunning = SystemActions.isRunning(appAt: app.bundleURL) || SystemActions.isRunning(bundleID: app.bundleID)
+            if let idx = self.apps.firstIndex(where: { $0.id == app.id }) {
+                self.apps[idx].isRunning = stillRunning
+            }
+            if let idx = self.reviewApps.firstIndex(where: { $0.id == app.id }) {
+                self.reviewApps[idx].isRunning = stillRunning
+            }
+        }
+    }
+
+    func removeFromLeftovers(_ item: ScanItem) {
+        guard var current = leftoverReport else { return }
+        let root = FileSafety.canonicalPathPreservingLastComponent(item.url.standardizedFileURL.path)
+        let removedIDs = Set(current.items.filter { candidate in
+            candidate.id == item.id || FileSafety.isInside(FileSafety.canonicalPathPreservingLastComponent(candidate.url.standardizedFileURL.path), root: root)
+        }.map(\.id))
+        current.items.removeAll { removedIDs.contains($0.id) }
+        leftoverReport = current
+        leftoverSelectedIDs.subtract(removedIDs)
     }
 
     func quitRunningApps() {

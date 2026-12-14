@@ -101,11 +101,20 @@ struct AppUpdateRecord: Identifiable, Hashable, Codable, Sendable {
 
     var hasNewerVersion: Bool {
         guard let latestVersion, !latestVersion.isEmpty else { return false }
-        return VersionOrder.compare(latestVersion, currentVersion) == .orderedDescending
+        let cmp = VersionOrder.compare(latestVersion, currentVersion)
+        if cmp == .orderedDescending { return true }
+        if cmp == .orderedSame, let latestBuild, !latestBuild.isEmpty, !currentBuild.isEmpty {
+            return VersionOrder.isNewer(latestBuild, than: currentBuild)
+        }
+        return false
     }
 
     var versionComparison: String {
         guard let latestVersion, !latestVersion.isEmpty else { return currentVersion }
+        if VersionOrder.compare(latestVersion, currentVersion) == .orderedSame,
+           let latestBuild, !latestBuild.isEmpty, !currentBuild.isEmpty, latestBuild != currentBuild {
+            return "\(currentVersion) (\(currentBuild)) → \(latestVersion) (\(latestBuild))"
+        }
         return "\(currentVersion) → \(latestVersion)"
     }
 

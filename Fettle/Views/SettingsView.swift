@@ -258,7 +258,15 @@ struct SettingsView: View {
             settingsTitle(L("Menu Bar"), L("Live readings and quick actions without opening the window."))
             settingsCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle(isOn: $settings.menuBarEnabled) {
+                    Toggle(isOn: Binding(
+                        get: { settings.menuBarEnabled },
+                        set: { enabled in
+                            settings.menuBarEnabled = enabled
+                            if !enabled && settings.backgroundMode {
+                                settings.backgroundMode = false
+                            }
+                        }
+                    )) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("Show Fettle in the menu bar")).font(.system(size: 12, weight: .semibold))
                             Text(L("Click the icon for live readings, Scan, Quit Selected Apps and Eject All.")).font(.system(size: 10)).foregroundStyle(.secondary)
@@ -429,7 +437,7 @@ struct SettingsView: View {
                             Text(L("Alert when free space is below")).font(.system(size: 11))
                             Spacer()
                             Picker("", selection: $settings.diskSpaceThresholdGB) {
-                                Text(L("Automatic (10% of free space)")).tag(0)
+                                Text(L("Automatic (10% of disk size)")).tag(0)
                                 ForEach(Rules.diskSpaceAlertThresholdBytes, id: \.self) { bytes in
                                     Text(Fmt.bytes(bytes)).tag(Rules.diskSpaceThresholdGB(forOption: bytes))
                                 }
@@ -622,8 +630,11 @@ struct SettingsView: View {
                     }
                 }
             }
-            Text(L("No signed release feed is configured. Add a feed URL and its Ed25519 public key to enable update checks."))
-                .font(.system(size: 9.5)).foregroundStyle(.tertiary)
+            if settings.feedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || settings.publicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(L("No signed release feed is configured. Add a feed URL and its Ed25519 public key to enable update checks."))
+                    .font(.system(size: 9.5)).foregroundStyle(.tertiary)
+            }
         }
     }
 

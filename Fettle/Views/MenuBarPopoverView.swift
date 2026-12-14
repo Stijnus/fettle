@@ -169,7 +169,8 @@ struct MenuBarPopoverView: View {
 
     private var batteryText: String {
         guard let battery = health.snapshot?.battery, battery.isPresent else { return L("No battery") }
-        return "\(battery.percent ?? 0)% · \(battery.conditionText ?? L("Battery"))"
+        let charge = battery.percent.map { "\($0)%" } ?? "—"
+        return "\(charge) · \(battery.conditionText ?? L("Battery"))"
     }
 
     private var driveText: String {

@@ -15,16 +15,27 @@ enum ProcessActions {
             let started = Date(timeIntervalSince1970: TimeInterval(bsd.pbi_start_tvsec) + TimeInterval(bsd.pbi_start_tvusec) / 1_000_000)
             if abs(started.timeIntervalSince(startedAt)) > 1.0 { return false }
         }
-        if reading.isApplication, let bundleID = reading.bundleID {
+        if let bundleID = reading.bundleID, !bundleID.isEmpty {
             guard let app = NSRunningApplication(processIdentifier: reading.pid),
                   app.bundleIdentifier == bundleID else { return false }
             return true
         }
         var nameBuffer = [CChar](repeating: 0, count: 1024)
         let nameLength = proc_name(reading.pid, &nameBuffer, UInt32(nameBuffer.count))
+        let expectedName = reading.kernelName.isEmpty ? reading.name : reading.kernelName
         if nameLength > 0 {
             let current = String(cString: nameBuffer)
-            if !reading.name.isEmpty, current != reading.name, !reading.name.hasPrefix("pid ") { return false }
+            if !expectedName.isEmpty, current != expectedName, !expectedName.hasPrefix("pid ") {
+                if let expectedPath = reading.path {
+                    var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+                    let pathLength = proc_pidpath(reading.pid, &pathBuffer, UInt32(pathBuffer.count))
+                    if pathLength <= 0 || String(cString: pathBuffer) != expectedPath {
+                        return false
+                    }
+                } else {
+                    return false
+                }
+            }
         }
         return true
     }

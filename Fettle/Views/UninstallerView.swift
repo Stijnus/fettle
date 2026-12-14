@@ -7,7 +7,6 @@ struct UninstallerView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var detailItem: ScanItem?
     @State private var showLeftovers = false
-    @State private var showFolders = false
 
     private var visibleApps: [AppRecord] {
         let query = app.searchText.trimmingCharacters(in: .whitespacesAndNewlines)

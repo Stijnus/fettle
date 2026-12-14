@@ -54,9 +54,13 @@ enum SecurityReader {
         checks.append(xprotectCheck(definitions: definitions, remediator: remediator, now: Date()))
 
         // Updates
-        let updatePrefs = readPlist(softwareUpdatePlist)
-        let commercePrefs = readPlist(commercePlist)
-        checks.append(contentsOf: updateChecks(softwareUpdate: updatePrefs, commerce: commercePrefs))
+        let updateRead = readPlistStatus(softwareUpdatePlist)
+        let commerceRead = readPlistStatus(commercePlist)
+        checks.append(contentsOf: updateChecks(
+            softwareUpdate: updateRead.dictionary,
+            commerce: commerceRead.dictionary,
+            softwareUpdateUnreadable: updateRead.unreadable
+        ))
 
         // Network
         let network = readNetwork()
@@ -455,11 +459,39 @@ enum SecurityReader {
         return SecurityCheck(id: "xprotect", title: L("XProtect malware protection"), value: parts.joined(separator: " · "), detail: detail, status: status, route: .softwareUpdate)
     }
 
-    static func updateChecks(softwareUpdate: [String: Any]?, commerce: [String: Any]?) -> [SecurityCheck] {
+    static func updateChecks(softwareUpdate: [String: Any]?, commerce: [String: Any]?, softwareUpdateUnreadable: Bool = false) -> [SecurityCheck] {
         func flag(_ dictionary: [String: Any]?, _ key: String, default value: Bool) -> Bool {
             if let bool = dictionary?[key] as? Bool { return bool }
             if let number = dictionary?[key] as? NSNumber { return number.boolValue }
             return value
+        }
+        if softwareUpdateUnreadable {
+            let unknown = SecurityCheck(
+                id: "security-updates",
+                title: L("Automatic security updates"),
+                value: L("Unknown"),
+                detail: L("macOS update preferences could not be read. Check Software Update → Automatic updates."),
+                status: .unknown,
+                route: .softwareUpdate
+            )
+            let macOSCheck = SecurityCheck(
+                id: "macos-updates",
+                title: L("Install macOS updates"),
+                value: L("Unknown"),
+                detail: L("macOS update preferences could not be read. Check Software Update → Automatic updates."),
+                status: .unknown,
+                route: .softwareUpdate
+            )
+            let appStore = flag(commerce, "AutoUpdate", default: false)
+            let storeCheck = SecurityCheck(
+                id: "appstore-updates",
+                title: L("App Store app updates"),
+                value: appStore ? L("Automatically") : L("Manually"),
+                detail: appStore ? L("Apps from the App Store update on their own.") : L("App Store apps update when you choose. App Updater lists other apps."),
+                status: .info,
+                route: .softwareUpdate
+            )
+            return [unknown, macOSCheck, storeCheck]
         }
         let check = flag(softwareUpdate, "AutomaticCheckEnabled", default: true)
         let critical = flag(softwareUpdate, "CriticalUpdateInstall", default: true)
@@ -529,8 +561,22 @@ enum SecurityReader {
     }
 
     static func readPlist(_ path: String) -> [String: Any]? {
-        guard let data = FileManager.default.contents(atPath: path) else { return nil }
-        return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        readPlistStatus(path).dictionary
+    }
+
+    private static func readPlistStatus(_ path: String) -> (dictionary: [String: Any]?, unreadable: Bool) {
+        let url = URL(fileURLWithPath: path)
+        do {
+            let data = try Data(contentsOf: url)
+            guard let dict = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+                return (nil, true)
+            }
+            return (dict, false)
+        } catch {
+            // Missing plist means macOS defaults are in effect; permission/read
+            // errors mean we genuinely could not inspect the preference file.
+            return (nil, !FileSafety.isMissingFileError(error))
+        }
     }
 
     /// lsof shortens command names; the executable path gives the

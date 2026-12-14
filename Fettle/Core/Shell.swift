@@ -14,9 +14,12 @@ enum Shell {
     /// Runs a fixed executable with arguments. No shell is involved, so scan
     /// output cannot smuggle commands. Output is written to a temporary file,
     /// which avoids pipe deadlocks on verbose tools.
-    static func run(_ executable: String, _ arguments: [String] = [], timeout: TimeInterval = 15) -> ProcessResult {
+    static func run(_ executable: String, _ arguments: [String] = [], timeout: TimeInterval = 15, cancelled: (() -> Bool)? = nil) -> ProcessResult {
         guard FileManager.default.isExecutableFile(atPath: executable) else {
             return ProcessResult(status: -1, stdout: "", stderr: "Executable not found: \(executable)", timedOut: false)
+        }
+        if cancelled?() == true {
+            return ProcessResult(status: -1, stdout: "", stderr: "Cancelled", timedOut: false)
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
@@ -51,8 +54,9 @@ enum Shell {
         let deadline = Date().addingTimeInterval(timeout)
         var timedOut = false
         while process.isRunning {
-            if Date() > deadline {
-                timedOut = true
+            let isCancelled = cancelled?() == true
+            if isCancelled || Date() > deadline {
+                timedOut = !isCancelled
                 process.terminate()
                 let grace = Date().addingTimeInterval(2)
                 while process.isRunning && Date() < grace { usleep(50_000) }

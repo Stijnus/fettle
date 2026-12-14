@@ -39,7 +39,47 @@ enum AppearanceMode: String, CaseIterable, Identifiable, Codable, Sendable {
 final class AppSettings: ObservableObject {
     private static let bundledFeedURL = (Bundle.main.object(forInfoDictionaryKey: "FettleFeedURL") as? String) ?? ""
     private static let bundledPublicKey = (Bundle.main.object(forInfoDictionaryKey: "FettleFeedPublicKey") as? String) ?? ""
-    private let defaults = UserDefaults.standard
+
+    private final class DefaultsBox {
+        private let userDefaults: UserDefaults?
+        private var memory: [String: Any] = [:]
+
+        init() {
+            if let suite = ProcessInfo.processInfo.environment["FETTLE_DEFAULTS_SUITE"], !suite.isEmpty {
+                if suite == "memory" {
+                    self.userDefaults = nil
+                } else {
+                    self.userDefaults = UserDefaults(suiteName: suite) ?? .standard
+                }
+            } else {
+                self.userDefaults = .standard
+            }
+        }
+
+        func object(forKey key: String) -> Any? {
+            userDefaults != nil ? userDefaults?.object(forKey: key) : memory[key]
+        }
+
+        func string(forKey key: String) -> String? {
+            userDefaults != nil ? userDefaults?.string(forKey: key) : (memory[key] as? String)
+        }
+
+        func stringArray(forKey key: String) -> [String]? {
+            userDefaults != nil ? userDefaults?.stringArray(forKey: key) : (memory[key] as? [String])
+        }
+
+        func set(_ value: Any?, forKey key: String) {
+            if let userDefaults {
+                userDefaults.set(value, forKey: key)
+            } else if let value {
+                memory[key] = value
+            } else {
+                memory.removeValue(forKey: key)
+            }
+        }
+    }
+
+    private let defaults = DefaultsBox()
 
     @Published var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: Keys.language); L10n.apply(language: language); objectWillChange.send() } }
     @Published var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) } }
@@ -49,7 +89,7 @@ final class AppSettings: ObservableObject {
     @Published var reminderIntervalDays: Int { didSet { defaults.set(reminderIntervalDays, forKey: Keys.reminderInterval) } }
     @Published var diskSpaceAlert: Bool { didSet { defaults.set(diskSpaceAlert, forKey: Keys.diskSpaceAlert) } }
     /// 0 selects the automatic threshold: the
-    /// option nearest to 10% of current free space.
+    /// option nearest to 10% of disk size.
     @Published var diskSpaceThresholdGB: Int { didSet { defaults.set(diskSpaceThresholdGB, forKey: Keys.diskSpaceThresholdGB) } }
     @Published var notificationsEnabled: Bool { didSet { defaults.set(notificationsEnabled, forKey: Keys.notificationsEnabled) } }
     @Published var soundEnabled: Bool { didSet { defaults.set(soundEnabled, forKey: Keys.soundEnabled) } }

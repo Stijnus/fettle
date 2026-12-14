@@ -120,20 +120,38 @@ enum MaintenanceScanner {
                 }
 
                 var broken = false
+                var unmountedVolume = false
                 var evidence: [String] = []
                 if isSymlink {
                     let target = (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) ?? "—"
                     broken = !FileManager.default.fileExists(atPath: url.resolvingSymlinksInPath().path)
-                    evidence.append(L("This symbolic link points to a target that no longer exists."))
-                    evidence.append(L("Target: %@", target))
+                    if broken && Self.pointsToUnmountedVolume(target) {
+                        unmountedVolume = true
+                        evidence.append(L("This link points to a volume that is not currently mounted, so Fettle keeps it informational."))
+                        evidence.append(L("Target: %@", target))
+                    } else {
+                        evidence.append(L("This symbolic link points to a target that no longer exists."))
+                        evidence.append(L("Target: %@", target))
+                    }
                 } else {
                     if let target = try? URL(resolvingAliasFileAt: url, options: [.withoutUI]) {
                         broken = !FileManager.default.fileExists(atPath: target.path)
-                        evidence.append(L("This alias points to a target that no longer exists."))
-                        evidence.append(L("Target: %@", PathDisplay.short(target.path)))
+                        if broken && Self.pointsToUnmountedVolume(target.path) {
+                            unmountedVolume = true
+                            evidence.append(L("This link points to a volume that is not currently mounted, so Fettle keeps it informational."))
+                            evidence.append(L("Target: %@", PathDisplay.short(target.path)))
+                        } else {
+                            evidence.append(L("This alias points to a target that no longer exists."))
+                            evidence.append(L("Target: %@", PathDisplay.short(target.path)))
+                        }
                     } else {
                         broken = true
-                        evidence.append(L("This alias points to a target that no longer exists."))
+                        if Self.aliasPointsToUnmountedVolume(url) {
+                            unmountedVolume = true
+                            evidence.append(L("This link points to a volume that is not currently mounted, so Fettle keeps it informational."))
+                        } else {
+                            evidence.append(L("This alias points to a target that no longer exists."))
+                        }
                     }
                 }
                 guard broken else { continue }
@@ -146,6 +164,7 @@ enum MaintenanceScanner {
                     location: PathDisplay.short(url.deletingLastPathComponent().path),
                     detail: evidence.first,
                     evidence: evidence,
+                    informational: unmountedVolume,
                     scope: .maintenance
                 ))
             }
@@ -154,7 +173,56 @@ enum MaintenanceScanner {
         return items
     }
 
+    static func pointsToUnmountedVolume(_ targetPath: String) -> Bool {
+        let prefix = "/Volumes/"
+        guard targetPath.hasPrefix(prefix) else { return false }
+        let remainder = targetPath.dropFirst(prefix.count)
+        guard let volumeName = remainder.split(separator: "/").first, !volumeName.isEmpty else { return false }
+        let volumeRoot = "/Volumes/" + volumeName
+        return !FileManager.default.fileExists(atPath: volumeRoot)
+    }
+
+    private static func aliasPointsToUnmountedVolume(_ aliasURL: URL) -> Bool {
+        guard let bookmark = try? URL.bookmarkData(withContentsOf: aliasURL),
+              let values = URL.resourceValues(forKeys: [.volumeNameKey, .volumeIsInternalKey], fromBookmarkData: bookmark) else {
+            return false
+        }
+        if values.volumeIsInternal == false {
+            if let volName = values.volumeName, !volName.isEmpty {
+                return !FileManager.default.fileExists(atPath: "/Volumes/" + volName)
+            }
+            return true
+        }
+        return false
+    }
+
+    private static func listChildren(of root: URL, category: ItemCategory, skipped: inout [SkippedItem]) -> [URL] {
+        switch FileSafety.childrenReportingErrors(of: root) {
+        case .success(let urls):
+            return urls
+        case .failure(let error):
+            if !FileSafety.isMissingFileError(error) {
+                skipped.append(SkippedItem(
+                    path: PathDisplay.short(root.path),
+                    reason: DiskCleanupScanner.permissionReason(error),
+                    category: category,
+                    unreadable: true
+                ))
+            }
+            return []
+        }
+    }
+
     // MARK: Broken preferences
+
+    private static let excludedPreferenceNames: Set<String> = [
+        "loginwindow.plist",
+        "pbs.plist",
+        "MobileMeAccounts.plist",
+        "ContextStoreAgent.plist",
+        "Knowledge-agent.plist",
+        "com.fettle.app.plist",
+    ]
 
     /// Builds a property list from each file and asks whether it is valid. Unreadable or invalid files are reported, never
     /// silently deleted.
@@ -166,13 +234,13 @@ enum MaintenanceScanner {
         var items: [ScanItem] = []
         let root = AppPaths.preferences
         var examined = 0
-        for url in FileSafety.children(of: root) {
+        for url in listChildren(of: root, category: .brokenPreference, skipped: &skipped) {
             if cancelled() { break }
             guard url.pathExtension.lowercased() == "plist" else { continue }
 
             let name = url.lastPathComponent
-            // System-managed preferences are never Fettle's to judge.
-            if name.hasPrefix("com.apple.") || name.hasPrefix(".GlobalPreferences") { continue }
+            // System-managed preferences and Fettle's own preferences are never Fettle's to judge.
+            if name.hasPrefix("com.apple.") || name.hasPrefix(".GlobalPreferences") || excludedPreferenceNames.contains(name) { continue }
             let info = FileSafety.lstatInfo(url)
             if info.isSymlink || info.isDirectory { continue }
             if examined >= Rules.Preferences.maxFilesPerScan { break }
@@ -230,7 +298,7 @@ enum MaintenanceScanner {
     ) -> [ScanItem] {
         var items: [ScanItem] = []
         let root = AppPaths.launchAgents
-        for url in FileSafety.children(of: root) {
+        for url in listChildren(of: root, category: .invalidLaunchAgent, skipped: &skipped) {
             if cancelled() { break }
             guard url.pathExtension.lowercased() == "plist" else { continue }
             if DiskCleanupScanner.isIgnored(url, ignoreList) {
@@ -368,7 +436,7 @@ enum MaintenanceScanner {
 
         for (root, normalizer) in locations {
             guard FileManager.default.fileExists(atPath: root.path) else { continue }
-            for url in FileSafety.children(of: root) {
+            for url in listChildren(of: root, category: .leftover, skipped: &skipped) {
                 if cancelled() { break }
                 let name = url.lastPathComponent
                 guard let identifier = normalizer(name),

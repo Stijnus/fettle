@@ -930,7 +930,7 @@ struct OutcomeSheet: View {
                 DisclosureGroup(isExpanded: $showAll) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 6) {
-                            ForEach(showAll ? outcome.results : Array(outcome.results.prefix(12))) { result in
+                            ForEach(outcome.results) { result in
                                 HStack(alignment: .top, spacing: 8) {
                                     Image(systemName: result.success ? "checkmark.circle" : (result.skipped ? "minus.circle" : "xmark.circle"))
                                         .foregroundStyle(result.success ? Palette.green : (result.skipped ? Palette.amber : Palette.coral))
@@ -944,11 +944,6 @@ struct OutcomeSheet: View {
                                     }
                                     Spacer()
                                 }
-                            }
-                            if !showAll && outcome.results.count > 12 {
-                                Button(L("Show item details")) { showAll = true }
-                                    .buttonStyle(.borderless)
-                                    .controlSize(.small)
                             }
                         }
                     }

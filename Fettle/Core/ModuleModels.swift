@@ -188,7 +188,13 @@ class BaseScanModel: ObservableObject {
         let items = request.items
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
-                FileSafety.moveToTrash(items, scope: scope, extraRoots: roots, ignoreList: ignore)
+                for item in items where item.category == .invalidLaunchAgent || item.category == .appLaunchAgent {
+                    let itemScope: ActionScope = item.scope == .none ? scope : item.scope
+                    if FileSafety.validate(item, scope: itemScope, extraRoots: roots, ignoreList: ignore) == nil {
+                        LoginItemsScanner.unloadUserLaunchAgent(at: item.url)
+                    }
+                }
+                return FileSafety.moveToTrash(items, scope: scope, extraRoots: roots, ignoreList: ignore)
             }.value
             self.isWorking = false
             self.apply(outcome, actionKey: request.actionLabelKey)

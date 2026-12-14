@@ -44,7 +44,7 @@ struct PrivacyView: View {
                 .disabled(model.isScanning)
                 Menu {
                     Section(L("Passwords & credentials")) {
-                        ForEach(Array(Set(model.profiles.map { $0.browser }))) { browser in
+                        ForEach(Array(Set(model.profiles.map { $0.browser })).sorted { $0.displayName < $1.displayName }) { browser in
                             Button(browser.displayName) {
                                 model.openPasswordSettings(browser)
                             }

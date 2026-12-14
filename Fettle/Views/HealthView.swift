@@ -1180,7 +1180,7 @@ struct HealthTrendChart: View {
                     AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
                     AxisValueLabel {
                         if let number = value.as(Double.self) {
-                            Text(metric == .disk ? String(format: "%.0f", number) : String(format: "%.0f", number))
+                            Text(metric == .network && upper < 10 ? String(format: "%.1f", number) : String(format: "%.0f", number))
                                 .font(.system(size: 8))
                         }
                     }

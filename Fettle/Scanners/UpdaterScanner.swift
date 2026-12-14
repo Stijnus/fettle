@@ -15,16 +15,6 @@ enum UpdaterScanner {
 
     private static let maximumFeedBytes = 4 * 1024 * 1024
     private static let maximumConcurrentChecks = 6
-    /// Ephemeral and cookie-free so a vendor feed never sees browser cookies,
-    /// logins or a persistent cache from another task.
-    private static let feedSession: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 12
-        return URLSession(configuration: configuration)
-    }()
 
     static func scan(
         extraFolders: [String],
@@ -213,7 +203,15 @@ enum UpdaterScanner {
 
             let isNewer: Bool
             if let latestShort = latest.shortVersion, !latestShort.isEmpty, !version.isEmpty {
-                isNewer = VersionOrder.isNewer(latestShort, than: version)
+                let cmp = VersionOrder.compare(latestShort, version)
+                if cmp == .orderedDescending {
+                    isNewer = true
+                } else if cmp == .orderedSame, let latestBuild = latest.buildVersion, !latestBuild.isEmpty, !build.isEmpty {
+                    let mismatchedScheme = (build == version || latestBuild == latestShort) && (build.contains(".") != latestBuild.contains("."))
+                    isNewer = !mismatchedScheme && VersionOrder.isNewer(latestBuild, than: build)
+                } else {
+                    isNewer = false
+                }
             } else if let latestBuild = latest.buildVersion, !latestBuild.isEmpty, !build.isEmpty {
                 isNewer = VersionOrder.isNewer(latestBuild, than: build)
             } else {
@@ -266,23 +264,8 @@ enum UpdaterScanner {
             var request = URLRequest(url: url)
             request.timeoutInterval = 12
             request.cachePolicy = .reloadIgnoringLocalCacheData
-            request.setValue("Fettle/1.4 (macOS)", forHTTPHeaderField: "User-Agent")
-            let (bytes, response) = try await feedSession.bytes(for: request)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                throw AppcastError.malformed(L("The update feed returned HTTP %d.", http.statusCode))
-            }
-            if response.expectedContentLength > Int64(maximumFeedBytes) {
-                throw AppcastError.tooLarge
-            }
-            var collected = Data()
-            collected.reserveCapacity(min(maximumFeedBytes, max(4_096, Int(max(0, response.expectedContentLength)))))
-            for try await byte in bytes {
-                if collected.count >= maximumFeedBytes {
-                    throw AppcastError.tooLarge
-                }
-                collected.append(byte)
-            }
-            data = collected
+            request.setValue("Fettle/\(UpdateChecker.currentVersion) (macOS)", forHTTPHeaderField: "User-Agent")
+            data = try await BoundedFeedLoader.fetch(request: request, maxBytes: maximumFeedBytes)
         }
         guard !data.isEmpty else { throw AppcastError.empty }
         guard data.count <= maximumFeedBytes else { throw AppcastError.tooLarge }
@@ -325,6 +308,123 @@ enum UpdaterScanner {
             return nil
         }
         return url
+    }
+}
+
+// MARK: - Chunked bounded HTTP loader
+
+private final class BoundedFeedLoader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let maxBytes: Int
+    private let lock = NSLock()
+    private var collected = Data()
+    private var continuation: CheckedContinuation<Data, Error>?
+    private var session: URLSession?
+    private var dataTask: URLSessionDataTask?
+    private var finished = false
+
+    private init(maxBytes: Int) {
+        self.maxBytes = maxBytes
+    }
+
+    static func fetch(request: URLRequest, maxBytes: Int) async throws -> Data {
+        let loader = BoundedFeedLoader(maxBytes: maxBytes)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                loader.start(request: request, continuation: continuation)
+            }
+        } onCancel: {
+            loader.cancel()
+        }
+    }
+
+    private func start(request: URLRequest, continuation: CheckedContinuation<Data, Error>) {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 12
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        lock.lock()
+        if finished {
+            lock.unlock()
+            session.invalidateAndCancel()
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        self.continuation = continuation
+        self.session = session
+        let task = session.dataTask(with: request)
+        self.dataTask = task
+        lock.unlock()
+        task.resume()
+    }
+
+    private func cancel() {
+        lock.lock()
+        let task = dataTask
+        let activeSession = session
+        let cont = finishLocked()
+        lock.unlock()
+        task?.cancel()
+        activeSession?.invalidateAndCancel()
+        cont?.resume(throwing: CancellationError())
+    }
+
+    private func finishLocked() -> CheckedContinuation<Data, Error>? {
+        guard !finished else { return nil }
+        finished = true
+        let cont = continuation
+        continuation = nil
+        return cont
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            complete(.failure(AppcastError.malformed(L("The update feed returned HTTP %d.", http.statusCode))))
+            completionHandler(.cancel)
+            return
+        }
+        if response.expectedContentLength > Int64(maxBytes) {
+            complete(.failure(AppcastError.tooLarge))
+            completionHandler(.cancel)
+            return
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock()
+        guard !finished else { lock.unlock(); return }
+        if collected.count + data.count > maxBytes {
+            lock.unlock()
+            dataTask.cancel()
+            complete(.failure(AppcastError.tooLarge))
+            return
+        }
+        collected.append(data)
+        lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            complete(.failure(error))
+        } else {
+            lock.lock()
+            let data = collected
+            lock.unlock()
+            complete(.success(data))
+        }
+    }
+
+    private func complete(_ result: Result<Data, Error>) {
+        lock.lock()
+        let activeSession = session
+        let cont = finishLocked()
+        session = nil
+        dataTask = nil
+        lock.unlock()
+        activeSession?.finishTasksAndInvalidate()
+        cont?.resume(with: result)
     }
 }
 

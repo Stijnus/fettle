@@ -65,10 +65,15 @@ enum AppPreview {
     }
 
     static func installIfRequested() {
-        let requestURL = URL(fileURLWithPath: "/tmp/fettle-preview-request.json")
+        // Only activate when explicitly launched with --ui-preview so normal
+        // app launches never read control files from temporary directories.
+        guard CommandLine.arguments.contains("--ui-preview") else { return }
+        let requestPath = CommandLine.arguments.firstIndex(of: "--preview-request").flatMap { index in
+            index + 1 < CommandLine.arguments.count ? CommandLine.arguments[index + 1] : nil
+        }
+        let requestURL = requestPath.map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("fettle-preview-request.json")
         let request = (try? Data(contentsOf: requestURL)).flatMap { try? JSONDecoder().decode(Request.self, from: $0) }
-        let fromArguments = CommandLine.arguments.contains("--ui-preview")
-        guard fromArguments || request != nil else { return }
         writeLog("installIfRequested args=\(CommandLine.arguments)")
         if request != nil { try? FileManager.default.removeItem(at: requestURL) }
         let module = request?.module.flatMap(ModuleID.init(rawValue:)) ?? previewModule()
@@ -78,7 +83,7 @@ enum AppPreview {
         }
         let output = request?.output ?? CommandLine.arguments.firstIndex(of: "--preview-output").flatMap { index in
             index + 1 < CommandLine.arguments.count ? CommandLine.arguments[index + 1] : nil
-        } ?? "/tmp/fettle-preview.png"
+        } ?? FileManager.default.temporaryDirectory.appendingPathComponent("fettle-preview.png").path
         let showSettings = request?.settings ?? CommandLine.arguments.contains("--preview-settings")
         let showMenuBar = request?.menuBar ?? CommandLine.arguments.contains("--preview-menu-bar")
 
@@ -197,7 +202,7 @@ enum AppPreview {
     static func writeLog(_ text: String) {
         let line = "\(Date()) \(text)\n"
         if let data = line.data(using: .utf8) {
-            let url = URL(fileURLWithPath: "/tmp/fettle-preview.log")
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("fettle-preview.log")
             if let handle = try? FileHandle(forWritingTo: url) {
                 handle.seekToEndOfFile()
                 handle.write(data)

@@ -29,7 +29,10 @@ enum LoginItemsScanner {
 
         launchAgentsReady(records)
         progress(ScanProgress(fraction: 0.65, message: L("Scanning %@…", L("Background items"))))
-        let background = scanBackgroundItems(notes: &notes)
+        let background = scanBackgroundItems(notes: &notes, cancelled: cancelled)
+        if cancelled() {
+            return Result(records: records, notes: notes, skipped: skipped, duration: Date().timeIntervalSince(started), readableBackgroundItems: false)
+        }
         records += background.records
 
         if background.timedOut {
@@ -144,7 +147,11 @@ enum LoginItemsScanner {
         if enabled {
             _ = Shell.run(FsTool.launchctlPath, ["enable", target], timeout: 8)
             let bootstrap = Shell.run(FsTool.launchctlPath, ["bootstrap", domain, path], timeout: 10)
-            if bootstrap.succeeded || bootstrap.stderr.localizedCaseInsensitiveContains("already loaded") {
+            let lowerErr = bootstrap.stderr.lowercased()
+            if bootstrap.succeeded
+                || lowerErr.contains("already loaded")
+                || lowerErr.contains("already in progress")
+                || launchctlLoaded(label: record.identifier) {
                 return (true, L("%@ is now %@.", record.name, L("Enabled")))
             }
             return (false, bootstrap.stderr.isEmpty ? L("The action could not be completed.") : bootstrap.stderr)
@@ -156,6 +163,22 @@ enum LoginItemsScanner {
             }
             return (false, disable.stderr.isEmpty ? L("The action could not be completed.") : disable.stderr)
         }
+    }
+
+    /// Best-effort unload of a user LaunchAgent before its plist is moved to
+    /// the Trash, so launchd does not keep trying to spawn a removed agent.
+    static func unloadUserLaunchAgent(at url: URL) {
+        guard ProcessInfo.processInfo.environment["FETTLE_HOME"] == nil else { return }
+        guard url.pathExtension.lowercased() == "plist", !FileSafety.isSymbolicLink(url) else { return }
+        let launchAgentsRoot = FileSafety.canonicalPath(AppPaths.launchAgents.path)
+        let candidate = FileSafety.canonicalPathPreservingLastComponent(url.standardizedFileURL.path)
+        guard FileSafety.isInside(candidate, root: launchAgentsRoot) else { return }
+        guard let data = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let label = (plist["Label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !label.isEmpty else { return }
+        let target = "gui/\(getuid())/\(label)"
+        _ = Shell.run(FsTool.launchctlPath, ["bootout", target], timeout: 5)
     }
 
     // MARK: Background items (read-only)
@@ -171,8 +194,11 @@ enum LoginItemsScanner {
     /// rebuilt. The scan runs off the main thread, so wait for it.
     static let backgroundItemTimeout: TimeInterval = 120
 
-    static func scanBackgroundItems(notes: inout [String]) -> BackgroundResult {
-        let run = Shell.run(FsTool.sfltoolPath, ["dumpbtm"], timeout: backgroundItemTimeout)
+    static func scanBackgroundItems(notes: inout [String], cancelled: @escaping @Sendable () -> Bool = { false }) -> BackgroundResult {
+        let run = Shell.run(FsTool.sfltoolPath, ["dumpbtm"], timeout: backgroundItemTimeout, cancelled: cancelled)
+        if cancelled() {
+            return BackgroundResult(records: [], readable: false, timedOut: false)
+        }
         if run.timedOut {
             return BackgroundResult(records: [], readable: false, timedOut: true)
         }
