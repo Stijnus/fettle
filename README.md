@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/hero.png" alt="Fettle — care for your Mac, calmly" width="100%">
+  <img src="docs/brand/hero.png" alt="Purr — care for your Mac, calmly" width="100%">
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 <p align="center">
   <sub>Scans stay on the Mac. No account, no administrator password, nothing uploaded.<br>
-  The only network requests are update checks: Fettle's own signed feed and, when you run App Updater, each app's own feed.</sub>
+  The only network requests are update checks: Purr's own signed feed and, when you run App Updater, each app's own feed.</sub>
 </p>
 
 ---
@@ -42,12 +42,14 @@
 
 ## Screens
 
-Fettle is one window with a sidebar: an overview, twelve care tools and a menu bar
+Purr is one window with a sidebar: an overview, twelve care tools and a menu bar
 popover. Every screen is a real capture of the built app in light appearance — the
 Login Items and Maintenance lists use a sample account so no personal paths appear.
-A complete dark appearance and English/Dutch interface strings ship too.
+The App Updater Review uses a sample update feed for a fictitious app so the sheet
+is reproducible when no real update is waiting. A complete dark appearance and
+English/Dutch interface strings ship too.
 
-<a href="docs/screenshots/overview.webp"><img src="docs/screenshots/overview.webp" alt="Fettle Overview: 6.84 GB estimated removable, 505 GB free space, results by module" width="100%"></a>
+<a href="docs/screenshots/overview.webp"><img src="docs/screenshots/overview.webp" alt="Purr Overview: disk usage, Mac Health strip, last scan and results by module" width="100%"></a>
 
 | Disk Cleanup | Mac Health |
 | :---: | :---: |
@@ -57,7 +59,7 @@ A complete dark appearance and English/Dutch interface strings ship too.
 | Uninstaller | App Updater |
 | :---: | :---: |
 | <a href="docs/screenshots/uninstaller.webp"><img src="docs/screenshots/uninstaller.webp" alt="Uninstaller listing apps with associated file counts and sizes" width="420"></a> | <a href="docs/screenshots/app-updater.webp"><img src="docs/screenshots/app-updater.webp" alt="App Updater showing current and latest versions" width="420"></a> |
-| <sub>Apps and their files, matched by exact bundle identifier only.</sub> | <sub>Each app's own update feed — Fettle never runs an installer.</sub> |
+| <sub>Apps and their files, matched by exact bundle identifier only.</sub> | <sub>Each app's own update feed — Purr never runs an installer.</sub> |
 
 | Privacy | Maintenance |
 | :---: | :---: |
@@ -81,12 +83,12 @@ A complete dark appearance and English/Dutch interface strings ship too.
 
 | Settings | Menu bar |
 | :---: | :---: |
-| <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" alt="Fettle settings for appearance, language and monitoring" width="420"></a> | <a href="docs/screenshots/menu-bar.webp"><img src="docs/screenshots/menu-bar.webp" alt="Fettle menu bar popover with live readings and quick actions" width="300"></a> |
+| <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" alt="Purr settings for appearance, language and monitoring" width="420"></a> | <a href="docs/screenshots/menu-bar.webp"><img src="docs/screenshots/menu-bar.webp" alt="Purr menu bar popover with live readings and quick actions" width="300"></a> |
 | <sub>Appearance, language, monitoring, alerts, ignore list and updates.</sub> | <sub>Live readings, Scan, Quit Selected Apps and Eject All — one click away.</sub> |
 
 ## What's inside
 
-The name is the promise: *in fine fettle* means in good health and good condition.
+The name is the promise: a healthy Mac, well looked after, purrs.
 
 | Module | What it does |
 | --- | --- |
@@ -95,19 +97,19 @@ The name is the promise: *in fine fettle* means in good health and good conditio
 | **Optimize (Speed Up & Optimize)** | Checks real laptop bottlenecks — memory pressure and swap, CPU and thermal throttling (including Spotlight/Time Machine activity), Low Power Mode, disk headroom and local Time Machine snapshots, startup agents, caches and uptime — then lets you review and run safe, non-admin optimizations: quit heavy background apps, reversibly disable user LaunchAgents, move caches and broken startup plists to the Trash, and optionally refresh user Quick Look and Directory Service caches. Measures memory and free space before and after. |
 | **Maintenance** | Broken user-owned aliases, invalid personal LaunchAgents, broken preference lists and confirmed leftovers from removed apps. Every finding carries evidence; uncertain items stay informational. |
 | **Uninstaller** | Apps from `/Applications`, `~/Applications` and folders you add. Associated files are matched by exact bundle identifier only, including the `SDMHelpData` and Adobe AIR `ELS` leftover roots. Shared containers are excluded. A separate leftover scan covers apps that were already removed. |
-| **App Updater** | Reads the update feed each app publishes (Sparkle appcast) and recognises App Store and Apple apps. Shows current and latest versions, source, release date, update size and release notes, with a **Review** sheet to choose which updates to open. Fettle never downloads or runs an installer. |
+| **App Updater** | Reads the update feed each app publishes (Sparkle appcast) and recognises App Store and Apple apps. Shows current and latest versions, source, release date, update size and release notes, with a **Review** sheet to choose which updates to open. Purr never downloads or runs an installer. |
 | **Mac Health** | Live CPU, memory, disk, battery and network pages, plus a persisted Activity page. Trend lines, per-core load, top process lists, quit/force-quit with confirmation, SMART drive data, Eject All and six alert kinds. |
 | **Extensions** | System extensions reported by `systemextensionsctl`, Safari extensions where discoverable, and Chrome, Edge, Opera and Firefox add-ons read from their profiles. Management opens the supported settings surface. |
 | **Login Items** | User LaunchAgents with reversible enable/disable through `launchctl`, plus the macOS background items `sfltool` can report. System daemons are never modified. |
 | **Privacy** | Browser cache, cookies/site data, browsing history and download history by browser and profile, with sign-out explanations. Download files are preserved and passwords are never read. |
 | **Sleep & Power** | A read-only `pmset` view of battery and power-adapter settings, differences, sleep/recovery files, a link to the live Battery page and routes into System Settings. |
-| **Security** | A read-only check of the firewall (state, stealth mode, app rules), FileVault, System Integrity Protection, Gatekeeper, XProtect versions and automatic security updates, plus sharing services and a live view of your apps' listening ports and TCP connections. Each item links to its System Settings page. Fettle is not an antivirus and never changes a security setting. |
+| **Security** | A read-only check of the firewall (state, stealth mode, app rules), FileVault, System Integrity Protection, Gatekeeper, XProtect versions and automatic security updates, plus sharing services and a live view of your apps' listening ports and TCP connections. Each item links to its System Settings page. Purr is not an antivirus and never changes a security setting. |
 | **Permanent Delete** | A separate drag-and-drop screen: exact paths and sizes, a typed confirmation, per-item results, and a clear warning about SSD wear levelling, APFS snapshots, backups and cloud copies. |
-| **Menu bar** | A popover with live readings, Scan, Quit Selected Apps, Eject All, settings and an at-a-glance battery/drive/busiest-process summary. Background mode keeps Fettle available after the window closes. |
+| **Menu bar** | A popover with live readings, Scan, Quit Selected Apps, Eject All, settings and an at-a-glance battery/drive/busiest-process summary. Background mode keeps Purr available after the window closes. |
 
 ## Disk Cleanup
 
-Fettle looks at what an ordinary care utility can safely clean for *your* account —
+Purr looks at what an ordinary care utility can safely clean for *your* account —
 caches, logs, crash reports, temporary files — and keeps backups, signed app
 resources and personal documents out of routine cleanup. Results are grouped by
 category and location, with sizes and paths, and each group explains what happens
@@ -134,13 +136,13 @@ network shows counters, addresses and live rates.
 - **Quit Selected Apps** only asks apps to quit and measures the result; it never
   forces a purge or asks for an administrator password.
 - Activity history keeps one numeric reading per minute for seven days, shows
-  gaps where Fettle was not running, and never stores process names.
+  gaps where Purr was not running, and never stores process names.
 - An opt-in Accessibility check reports apps that do not respond and tells a slow
   launch apart from a confirmed timeout.
 
 ## Security
 
-A read-only security check-up. Fettle shows what macOS already protects and links
+A read-only security check-up. Purr shows what macOS already protects and links
 straight to the System Settings page for anything that is off. It never changes a
 setting, needs no administrator password, and is not an antivirus.
 
@@ -155,23 +157,23 @@ setting, needs no administrator password, and is not an antivirus.
 
 Why no virus scanner: macOS already runs XProtect, XProtect Remediator and
 Gatekeeper, and real-time file scanning or per-app traffic filtering needs Apple's
-Endpoint Security and Network Extension entitlements. Fettle reports the built-in
+Endpoint Security and Network Extension entitlements. Purr reports the built-in
 protection honestly instead of adding a second, weaker one.
 
 ## App Updater
 
-Fettle checks the update feed each app publishes and shows what is actually
+Purr checks the update feed each app publishes and shows what is actually
 available — current → latest version, source, release date, size and notes. The
 final step always belongs to the vendor, the App Store or Software Update.
 
 | Results | Review |
 | :---: | :---: |
-| <a href="docs/screenshots/app-updater.webp"><img src="docs/screenshots/app-updater.webp" alt="App Updater results with an available Sparkle update and App Store apps" width="420"></a> | <a href="docs/screenshots/app-updater-review.webp"><img src="docs/screenshots/app-updater-review.webp" alt="Review app updates sheet with version details and release notes" width="420"></a> |
+| <a href="docs/screenshots/app-updater.webp"><img src="docs/screenshots/app-updater.webp" alt="App Updater results showing checked apps, update status and App Store items" width="420"></a> | <a href="docs/screenshots/app-updater-review.webp"><img src="docs/screenshots/app-updater-review.webp" alt="Review app updates sheet with version details and release notes from a sample feed" width="420"></a> |
 
 - Manual by default; automatic checks and inclusion in Scan are opt-in.
 - Any scanned app can be ignored.
 - Apps without a readable feed get an **Open App** action so their own updater can run.
-- After a vendor update, Fettle rereads the installed version.
+- After a vendor update, Purr rereads the installed version.
 
 ## Settings
 
@@ -209,41 +211,46 @@ Everything here is local, reversible and off by default when it could get in you
 
 ## Install
 
-1. Download the latest **`Fettle-<version>.dmg`** from
+1. Download the latest **`Purr-<version>.dmg`** from
    [Releases](https://github.com/Stijnus/fettle/releases/latest).
-2. Open it and drag **Fettle** into **Applications**.
+2. Open it and drag **Purr** into **Applications**.
 3. Launch it. The first scan is read-only; nothing is selected until you review it.
 
 The release build is signed ad hoc, not notarised, so Gatekeeper asks once. If macOS
 blocks the app, right-click it → **Open**, or run:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Fettle.app
+xattr -dr com.apple.quarantine /Applications/Purr.app
 ```
 
 Requires macOS 14 Sonoma or later on Apple silicon.
 
+**Renamed from Fettle.** Purr keeps the same bundle identifier, copies your
+preferences and moves your history and settings across on first launch, so you can
+replace the old app without starting over. Release links still point at the existing
+`Stijnus/fettle` repository.
+
 ## Build from source
 
-Open `Fettle.xcodeproj` in Xcode, choose the `Fettle` scheme and press Run.
+Open `Purr.xcodeproj` in Xcode, choose the `Purr` scheme and press Run.
 
 From a terminal:
 
 ```sh
-make          # builds Release and refreshes build/Fettle.app
+make          # builds Release and refreshes build/Purr.app
 make test     # runs the self-test and integration test
 ```
 
 `make` runs the same `xcodebuild` invocation:
 
 ```sh
-xcodebuild -project Fettle.xcodeproj -scheme Fettle \
+xcodebuild -project Purr.xcodeproj -scheme Purr \
   -configuration Release -derivedDataPath .build-release build
 
-open .build-release/Build/Products/Release/Fettle.app
+open .build-release/Build/Products/Release/Purr.app
 ```
 
-The built app lands in `build/Fettle.app` (ignored by git). Xcode 16 or later is
+The built app lands in `build/Purr.app` (ignored by git). Xcode 16 or later is
 required; the project is built and tested with Xcode 27.2 on macOS 27.3.
 
 ## Tests
@@ -252,8 +259,8 @@ The app contains hidden, non-destructive test modes. They create a disposable ho
 folder under the system temporary directory and never touch the real user's files.
 
 ```sh
-build/Fettle.app/Contents/MacOS/Fettle --self-test
-build/Fettle.app/Contents/MacOS/Fettle --integration-test
+build/Purr.app/Contents/MacOS/Purr --self-test
+build/Purr.app/Contents/MacOS/Purr --integration-test
 ```
 
 `--self-test` covers scanners, path safety, change detection, Trash and permanent
@@ -278,23 +285,23 @@ A JSON copy of the last self-test result is written to the system temporary fold
 See [`FEATURE-MATRIX.md`](FEATURE-MATRIX.md) for the module-by-module matrix and the
 exact limits of each macOS interface. The main ones:
 
-- Some macOS data needs Full Disk Access. Fettle never requests it automatically and
+- Some macOS data needs Full Disk Access. Purr never requests it automatically and
   reports what it could not read.
 - System-managed extensions and login items open System Settings; they cannot be
   toggled by a third-party app.
-- Browser add-ons are managed by their browser. Fettle opens the browser's extension
+- Browser add-ons are managed by their browser. Purr opens the browser's extension
   page.
 - App Updater can only offer an update when the app publishes a readable Sparkle
   feed. App Store and Apple apps are routed to their supported update pages, and apps
-  without a feed are reported as such. Fettle never installs an update itself, so a
+  without a feed are reported as such. Purr never installs an update itself, so a
   vendor installer or store page still has to finish the job.
-- macOS has no public API to clear Finder recent items; Fettle routes to Finder and
+- macOS has no public API to clear Finder recent items; Purr routes to Finder and
   Desktop & Dock and explains the Apple-menu route.
 - Permanent Delete cannot guarantee physical erasure on SSDs, APFS snapshots, backups
   or cloud copies.
 - Background item discovery through `sfltool` can be unavailable or slow on some macOS
   builds; user LaunchAgents remain visible.
-- The Accessibility responsiveness check is opt-in. Without permission, Fettle only
+- The Accessibility responsiveness check is opt-in. Without permission, Purr only
   reports apps that macOS says have not finished launching.
 - Quit Selected Apps cannot perform a system-wide purge without administrator rights.
   It quits selected apps instead and measures the memory macOS reports.
@@ -305,7 +312,7 @@ exact limits of each macOS interface. The main ones:
 - Open at Login uses the macOS login-item API. Registration and unregistration were
   exercised on this Mac and left no login item behind. A rebuilt or moved app may need
   to be registered again; the exact status is always shown.
-- Activity history exists only while Fettle is running; it keeps one numeric reading
+- Activity history exists only while Purr is running; it keeps one numeric reading
   per minute for seven days and never stores process names.
 - Security is read-only and is not an antivirus: no file scanning, blocking or
   real-time protection. Network activity lists only your own apps' sockets; system
@@ -326,11 +333,11 @@ Release builds can ship with a pinned public key and feed URL.
 
    ```sh
    umask 077
-   openssl rand -out fettle-feed.key 32
+   openssl rand -out purr-feed.key 32
    ```
 
    Back up this key securely. Anyone with it can sign updates.
-2. Set `FETTLE_FEED_KEY_FILE` to the key's absolute path for every official
+2. Set `PURR_FEED_KEY_FILE` to the key's absolute path for every official
    `make release`. The release script embeds the matching public key before code
    signing and writes `dist/feed.json` for the finished ZIP.
 3. Upload `dist/feed.json` alongside the ZIP on the matching stable GitHub release.
@@ -342,7 +349,7 @@ in Settings once. The feed is a JSON object like:
 {
   "version": "1.2",
   "build": "2",
-  "url": "https://example.com/Fettle.zip",
+  "url": "https://example.com/Purr.zip",
   "sha256": "…",
   "notes": "What changed",
   "signature": "base64 Ed25519 signature"
@@ -352,11 +359,11 @@ in Settings once. The feed is a JSON object like:
 The signature is over the UTF-8 string `version|build|url|sha256` (empty strings where
 a field is absent), using an Ed25519 key whose raw 32-byte public key is entered as
 base64 in Settings. A feed is only offered when that signature verifies and the
-version is newer. When an update is available, Fettle displays the release notes
+version is newer. When an update is available, Purr displays the release notes
 (**What's changed**) and can download the HTTPS ZIP in-app, verify its SHA-256
 checksum, bundle identifier, version and code signature, confirm, swap the app bundle
 and relaunch (falling back to **Open Download Page** when running from a read-only
-disk image or non-writable folder). Pass `FETTLE_RELEASE_NOTES` to `make release` to
+disk image or non-writable folder). Pass `PURR_RELEASE_NOTES` to `make release` to
 populate `"notes"` in `dist/feed.json`.
 </details>
 
@@ -369,8 +376,8 @@ make release
 
 This builds Release, signs the app, and writes to `dist/`:
 
-- `Fettle-<version>.dmg` — drag-to-Applications disk image with the Fettle volume icon
-- `Fettle-<version>.zip` — the same app as a zip
+- `Purr-<version>.dmg` — drag-to-Applications disk image with the Purr volume icon
+- `Purr-<version>.zip` — the same app as a zip
 - `SHA256SUMS.txt` — checksums for both
 
 The version comes from `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in the Xcode
@@ -380,7 +387,7 @@ project. Bump those first.
 *Developer ID Application* certificate in your keychain, otherwise an ad hoc
 signature. An ad hoc build runs on the Mac that built it; on other Macs, Gatekeeper
 blocks it until the user right-clicks the app → **Open**, or runs
-`xattr -dr com.apple.quarantine /Applications/Fettle.app`.
+`xattr -dr com.apple.quarantine /Applications/Purr.app`.
 
 **Notarizing (for public distribution).** Requires the Apple Developer Program:
 
@@ -404,16 +411,16 @@ blocks it until the user right-clicks the app → **Open**, or runs
 
 ```sh
 git tag v1.3 && git push origin v1.3
-gh release create v1.3 dist/Fettle-1.3.dmg dist/Fettle-1.3.zip dist/SHA256SUMS.txt dist/feed.json \
-  --title "Fettle 1.3" --generate-notes
+gh release create v1.3 dist/Purr-1.3.dmg dist/Purr-1.3.zip dist/SHA256SUMS.txt dist/feed.json \
+  --title "Purr 1.3" --generate-notes
 ```
 </details>
 
 ## Project layout
 
 ```
-Fettle.xcodeproj/     Xcode project (scheme: Fettle)
-Fettle/
+Purr.xcodeproj/     Xcode project (scheme: Purr)
+Purr/
   App/                App entry point, menu bar, commands
   Core/               Models, settings, file safety, localisation
   Scanners/           Disk, maintenance, uninstaller, privacy, health, ...

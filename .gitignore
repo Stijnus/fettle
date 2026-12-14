@@ -35,8 +35,8 @@ Package.resolved
 
 # Test and preview output
 *.log
-fettle-*.json
-fettle-preview.png
+purr-*.json
+purr-preview.png
 
 # Editors
 .vscode/

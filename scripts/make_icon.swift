@@ -1,4 +1,4 @@
-// Renders the Fettle app icon at every macOS size.
+// Renders the Purr app icon at every macOS size.
 // Usage: swift make_icon.swift <output-dir>
 import CoreGraphics
 import Foundation

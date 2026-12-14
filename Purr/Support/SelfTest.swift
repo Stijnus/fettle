@@ -1,0 +1,1687 @@
+import Foundation
+import AppKit
+import CryptoKit
+
+enum TestFailure: Error, CustomStringConvertible {
+    case failed(String)
+    var description: String {
+        switch self { case .failed(let message): return message }
+    }
+}
+
+func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
+    if !condition() { throw TestFailure.failed(message) }
+}
+
+struct TestRunner {
+    var results: [[String: Any]] = []
+    var failures = 0
+
+    mutating func test(_ name: String, _ body: () throws -> String) {
+        do {
+            let detail = try body()
+            results.append(["name": name, "passed": true, "detail": detail])
+        } catch {
+            failures += 1
+            let detail: String
+            if let failure = error as? TestFailure { detail = failure.description } else { detail = error.localizedDescription }
+            results.append(["name": name, "passed": false, "detail": detail])
+        }
+    }
+}
+
+enum SelfTest {
+    static func runAndExit() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("purr-selftest-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        setenv("PURR_HOME", root.path, 1)
+        setenv("PURR_TRASH_DIR", root.appendingPathComponent(".Trash").path, 1)
+        setenv("PURR_TMP_DIR", root.appendingPathComponent("tmp").path, 1)
+        setenv("PURR_APPS_ROOT", root.appendingPathComponent("Applications").path, 1)
+        setenv("PURR_DEFAULTS_SUITE", "memory", 1)
+
+        var runner = TestRunner()
+        do {
+            try Fixture.build(home: root)
+            runTests(runner: &runner, home: root)
+        } catch {
+            runner.failures += 1
+            runner.results.append(["name": "fixture", "passed": false, "detail": "\(error)"])
+        }
+
+        let outputPath: String
+        if let index = CommandLine.arguments.firstIndex(of: "--self-test-output"), index + 1 < CommandLine.arguments.count {
+            outputPath = CommandLine.arguments[index + 1]
+        } else {
+            outputPath = NSTemporaryDirectory() + "purr-selftest.json"
+        }
+        let summary: [String: Any] = [
+            "timestamp": ISO8601DateFormatter().string(from: Date()),
+            "home": root.path,
+            "passed": runner.failures == 0,
+            "failures": runner.failures,
+            "results": runner.results
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: summary, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: outputPath), options: .atomic)
+        }
+        for result in runner.results {
+            let passed = result["passed"] as? Bool ?? false
+            print("\(passed ? "PASS" : "FAIL") \(result["name"] ?? "")\(passed ? "" : " — \(result["detail"] ?? "")")")
+        }
+        print("Purr self-test: \(runner.failures == 0 ? "all passed" : "\(runner.failures) failed") — \(outputPath)")
+        if ProcessInfo.processInfo.environment["PURR_KEEP"] == nil {
+            try? FileManager.default.removeItem(at: root)
+        }
+        exit(runner.failures == 0 ? 0 : 1)
+    }
+
+    static func runTests(runner: inout TestRunner, home: URL) {
+        let paths = HomePaths(home: home)
+
+        runner.test("disk scan finds safe categories and keeps Trash separate") {
+            let report = DiskCleanupScanner.scan(ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(report.items.contains { $0.category == .cache }, "cache item missing")
+            try expect(report.items.contains { $0.category == .logs }, "old log missing")
+            try expect(report.items.contains { $0.category == .crashReports }, "old crash report missing")
+            try expect(!report.items.contains { $0.name == "new.ips" }, "new crash report should be kept")
+            try expect(report.items.contains { $0.category == .trash }, "trash item missing")
+            try expect(report.items.filter { $0.category == .trash }.allSatisfy { $0.scope == .trash }, "trash scope")
+            try expect(report.skipped.contains { $0.reason == L("Backups") }, "backup skip reason missing")
+            return "\(report.items.count) items, \(report.skipped.count) skipped"
+        }
+
+        runner.test("ignore list excludes a cache and is persisted") {
+            let cache = paths.home.appendingPathComponent("Library/Caches/com.example.cache", isDirectory: true)
+            let storeURL = paths.home.appendingPathComponent("Library/Application Support/Purr/test-ignore.json")
+            try? FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var skipped: [SkippedItem] = []
+            let items = DiskCleanupScanner.scanCaches(ignoreList: [cache.path], skipped: &skipped, progress: { _ in }, cancelled: { false })
+            try expect(!items.contains { $0.path == cache.path }, "ignored cache was scanned")
+            try expect(skipped.contains { $0.reason == L("This folder is on the ignore list.") }, "ignore skip missing")
+            try MainActor.assumeIsolated {
+                let store = IgnoreListStore(fileURL: storeURL)
+                store.add(cache)
+                let reloaded = IgnoreListStore(fileURL: storeURL)
+                try expect(reloaded.contains(cache), "ignore list did not persist")
+            }
+            return "excluded and persisted"
+        }
+
+        runner.test("scan cancellation is safe and returns partial data") {
+            let report = DiskCleanupScanner.scan(ignoreList: [], progress: { _ in }, cancelled: { true })
+            try expect(report.scannedAt.timeIntervalSinceNow > -10, "report timestamp invalid")
+            return "cancelled without errors"
+        }
+
+        runner.test("changed files are skipped at action time") {
+            let file = paths.home.appendingPathComponent("Library/Caches/com.change/file.bin")
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("one".utf8).write(to: file)
+            let fp = FileSafety.fingerprint(of: file)!
+            let item = ScanItem.make(url: file, category: .cache, size: fp.size, fingerprint: fp, location: "cache", scope: .diskCleanup)
+            try Data("much longer content".utf8).write(to: file)
+            let outcome = FileSafety.moveToTrash([item], scope: .diskCleanup, ignoreList: [])
+            let current = FileSafety.fingerprint(of: file)
+            try expect(outcome.skippedCount == 1, "changed file was not skipped (before=\(fp.size), after=\(current?.size ?? -1), results=\(outcome.results.map { $0.success }))")
+            try expect(FileManager.default.fileExists(atPath: file.path), "changed file was moved")
+            return "skipped as changed"
+        }
+
+        runner.test("outside-scope paths are refused") {
+            let file = paths.home.appendingPathComponent("Documents/keep.txt")
+            let fp = FileSafety.fingerprint(of: file)!
+            let item = ScanItem.make(url: file, category: .cache, size: fp.size, fingerprint: fp, location: "documents", scope: .diskCleanup)
+            try expect(FileSafety.validate(item, scope: .diskCleanup) == .outsideScope, "document was considered cleanable")
+            let outcome = FileSafety.moveToTrash([item], scope: .diskCleanup, ignoreList: [])
+            try expect(outcome.skippedCount == 1, "document was not skipped")
+            try expect(FileManager.default.fileExists(atPath: file.path), "document was removed")
+            return "refused"
+        }
+
+        runner.test("moving to Trash and emptying Trash are separate") {
+            let cache = paths.home.appendingPathComponent("Library/Caches/com.example.cache", isDirectory: true)
+            let fp = FileSafety.fingerprint(of: cache)!
+            let item = ScanItem.make(url: cache, category: .cache, size: fp.size, fingerprint: fp, location: "Caches", scope: .diskCleanup)
+            let outcome = FileSafety.moveToTrash([item], scope: .diskCleanup, ignoreList: [])
+            try expect(outcome.successCount == 1, "cache was not moved: \(outcome.results.first?.message ?? "")")
+            try expect(!FileManager.default.fileExists(atPath: cache.path), "cache still exists")
+            try expect((try? FileManager.default.contentsOfDirectory(atPath: AppPaths.trash.path).count) ?? 0 > 0, "test Trash is empty")
+            var trashSkipped: [SkippedItem] = []
+            let reviewed = DiskCleanupScanner.scanTrash(ignoreList: [], skipped: &trashSkipped, cancelled: { false })
+            let emptied = FileSafety.emptyTrash(reviewed)
+            try expect(emptied.successCount > 0, "Trash was not emptied")
+            return "moved and emptied"
+        }
+
+        runner.test("broken symlink can be repaired without touching its target") {
+            let link = paths.home.appendingPathComponent("Desktop/Broken Link")
+            let fp = FileSafety.fingerprint(of: link)!
+            let item = ScanItem.make(url: link, category: .brokenAlias, size: fp.size, fingerprint: fp, location: "Desktop", scope: .maintenance)
+            let outcome = FileSafety.moveToTrash([item], scope: .maintenance, ignoreList: [])
+            try expect(outcome.successCount == 1, "broken symlink was not moved: \(outcome.results.first?.message ?? "")")
+            try expect(!FileSafety.existsIncludingSymlink(link), "link still exists")
+            return "link moved"
+        }
+
+        runner.test("permanent delete removes only chosen local paths") {
+            let file = paths.home.appendingPathComponent("Documents/delete-me.txt")
+            let fp = FileSafety.fingerprint(of: file)!
+            let item = ScanItem.make(url: file, category: .largeFile, size: fp.size, fingerprint: fp, location: "Documents", scope: .permanentDelete)
+            let outcome = FileSafety.permanentlyDelete([item])
+            try expect(outcome.successCount == 1, "file was not deleted")
+            try expect(!FileManager.default.fileExists(atPath: file.path), "file still exists")
+            let protected = ScanItem.make(
+                url: URL(fileURLWithPath: "/System/Library/CoreServices/SystemVersion.plist"),
+                category: .largeFile,
+                size: 1,
+                fingerprint: FileFingerprint(size: 1, modified: nil, isDirectory: false),
+                location: "System",
+                scope: .permanentDelete
+            )
+            try expect(FileSafety.validate(protected, scope: .permanentDelete) != nil, "protected system file validated")
+            return "deleted fixture; system refused"
+        }
+
+        runner.test("permanent delete of a symlink leaves its target") {
+            let target = paths.home.appendingPathComponent("Documents/target.txt")
+            try Data("target".utf8).write(to: target)
+            let link = paths.home.appendingPathComponent("Documents/link-to-target")
+            try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: target.path)
+            let fp = FileSafety.fingerprint(of: link)!
+            let item = ScanItem.make(url: link, category: .largeFile, size: fp.size, fingerprint: fp, location: "Documents", scope: .permanentDelete)
+            let outcome = FileSafety.permanentlyDelete([item])
+            try expect(outcome.successCount == 1, "symlink was not deleted")
+            try expect(FileManager.default.fileExists(atPath: target.path), "symlink target was deleted")
+            return "link removed, target kept"
+        }
+
+        runner.test("maintenance finds aliases, invalid agents and confirmed leftovers") {
+            let freshAlias = paths.home.appendingPathComponent("Desktop/Broken Alias")
+            try? FileManager.default.removeItem(at: freshAlias)
+            try FileManager.default.createSymbolicLink(atPath: freshAlias.path, withDestinationPath: "/no/such/alias-target")
+            let options = MaintenanceScanner.Options(extraAppRoots: [paths.apps], installedBundleIDsOverride: [])
+            let report = MaintenanceScanner.scan(options: options, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(report.items.contains { $0.category == .brokenAlias }, "broken alias missing")
+            try expect(report.items.contains { $0.category == .invalidLaunchAgent && !$0.isInformational }, "invalid agent missing")
+            try expect(report.items.contains { $0.category == .leftover && $0.bundleID == "com.leftover.app" && !$0.isInformational }, "confirmed leftover missing")
+            try expect(report.items.contains { $0.category == .leftover && $0.bundleID == "com.single.app" && $0.isInformational }, "uncertain leftover should be informational")
+            return "\(report.items.count) findings"
+        }
+
+        runner.test("maintenance resolves relative LaunchAgents and exempts app-owned paths") {
+            let options = MaintenanceScanner.Options(extraAppRoots: [paths.apps], installedBundleIDsOverride: [])
+            let report = MaintenanceScanner.scan(options: options, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(!report.items.contains { $0.category == .invalidLaunchAgent && ($0.appName ?? "").contains("com.test.relative") }, "relative agent wrongly flagged")
+            // A missing program is broken only when the path
+            // is not owned by an installed app.
+            try expect(report.items.contains { $0.category == .invalidLaunchAgent && $0.appName == "com.test.owned" && $0.isInformational }, "missing app-owned program should stay informational")
+            // No resolved program path at all is broken.
+            try expect(report.items.contains { $0.category == .invalidLaunchAgent && $0.appName == "com.test.noprogram" && !$0.isInformational }, "agent with no program should be broken")
+            // An existing path is not broken, even when the
+            // file is not executable, so no finding is produced.
+            try expect(!report.items.contains { $0.category == .invalidLaunchAgent && $0.appName == "com.test.ownedfile" }, "existing non-executable file should not be flagged")
+            return "relative resolved; missing app-owned exempt; no program broken; non-executable ignored"
+        }
+
+        runner.test("maintenance reports broken preferences") {
+            let options = MaintenanceScanner.Options(extraAppRoots: [paths.apps], installedBundleIDsOverride: [])
+            let report = MaintenanceScanner.scan(options: options, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(report.items.contains { $0.category == .brokenPreference && ($0.appName ?? "") == "com.test.broken" }, "broken preference missing")
+            try expect(!report.items.contains { $0.category == .brokenPreference && ($0.appName ?? "") == "com.test.app" }, "valid preference flagged")
+            return "invalid plist detected, valid plist ignored"
+        }
+
+        runner.test("reminder and alert thresholds match the product rules") {
+            try expect(Rules.Reminder.optionDays == [3, 7, 14, 30], "reminder options wrong")
+            try expect(Rules.Reminder.optionSeconds == [259_200, 604_800, 1_209_600, 2_592_000], "reminder seconds wrong")
+            try expect(Rules.Reminder.defaultDays == 7, "reminder default wrong")
+            try expect(Rules.Reminder.notificationCategory == "PurrCleanupReminder", "notification category wrong")
+            try expect(Rules.Reminder.notificationRepeats, "reminder trigger should repeat")
+            try expect(Rules.Reminder.intervalSeconds(forDays: 3) == 259_200, "3-day interval wrong")
+            try expect(Rules.Reminder.intervalSeconds(forDays: 7) == 604_800, "7-day interval wrong")
+            try expect(Rules.Reminder.intervalSeconds(forDays: 14) == 1_209_600, "14-day interval wrong")
+            try expect(Rules.Reminder.intervalSeconds(forDays: 30) == 2_592_000, "30-day interval wrong")
+            try expect(Rules.trashAlertThresholdBytes.count == 11, "trash option count wrong")
+            try expect(Rules.trashAlertThresholdBytes.first == 500_000_000, "trash first option wrong")
+            try expect(Rules.defaultTrashAlertThresholdIndex == 2, "trash default index wrong")
+            try expect(Rules.defaultTrashAlertThresholdBytes == 2_000_000_000, "trash default wrong")
+            try expect(Rules.diskSpaceAlertThresholdBytes == [2_000_000_000, 5_000_000_000, 10_000_000_000, 20_000_000_000, 30_000_000_000, 50_000_000_000, 100_000_000_000], "disk options wrong")
+            try expect(Rules.defaultDiskSpaceThreshold(freeSpace: 25_000_000_000) == 2_000_000_000, "10% rounding wrong")
+            try expect(Rules.defaultDiskSpaceThreshold(freeSpace: 50_000_000_000) == 5_000_000_000, "10% exact wrong")
+            try expect(Rules.defaultDiskSpaceThreshold(freeSpace: 0) == 2_000_000_000, "readable zero should use the smallest option")
+            try expect(Rules.defaultDiskSpaceThreshold(freeSpace: 35_000_000_000) == 2_000_000_000, "exact 2/5 GB tie should keep the smaller option")
+            try expect(Rules.defaultDiskSpaceThreshold(freeSpace: nil) == 100_000_000_000, "fallback wrong")
+            return "reminder seconds and category, 11 trash options, 7 disk options, defaults verified"
+        }
+
+        runner.test("invalid LaunchAgent can be moved to Trash") {
+            let plist = paths.home.appendingPathComponent("Library/LaunchAgents/com.test.bad.plist")
+            let fp = FileSafety.fingerprint(of: plist)!
+            let item = ScanItem.make(url: plist, category: .invalidLaunchAgent, size: fp.size, fingerprint: fp, location: "LaunchAgents", scope: .maintenance)
+            let outcome = FileSafety.moveToTrash([item], scope: .maintenance, ignoreList: [])
+            try expect(outcome.successCount == 1, "agent plist was not moved")
+            try expect(!FileManager.default.fileExists(atPath: plist.path), "agent plist still exists")
+            return "plist moved to Trash"
+        }
+
+        runner.test("uninstaller matches exact bundle identifier and flags app data") {
+            let result = UninstallerScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
+            guard let app = result.apps.first(where: { $0.bundleID == "com.test.app" }) else {
+                throw TestFailure.failed("fake app not found")
+            }
+            try expect(app.version == "2.1", "version wrong")
+            try expect(app.size > 0, "size not measured")
+            try expect(app.associations.contains { $0.category == .appCache }, "app cache not matched")
+            try expect(app.associations.contains { $0.category == .appData && $0.isAppData }, "app data not flagged")
+            try expect(!app.associations.contains { $0.bundleID == "com.other.app" }, "other app data included")
+            try expect(!app.associations.contains { $0.path.contains("Group Containers") }, "shared container included")
+            try expect(!app.isSystem, "fake app marked as system")
+            return "\(app.associations.count) associated items"
+        }
+
+        runner.test("uninstaller removes the app and selected support files") {
+            let result = UninstallerScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
+            guard let app = result.apps.first(where: { $0.bundleID == "com.test.app" }) else {
+                throw TestFailure.failed("fake app not found")
+            }
+            var items: [ScanItem] = []
+            if let fp = app.fingerprint {
+                items.append(ScanItem.make(url: app.bundleURL, category: .app, size: app.size, fingerprint: fp, location: app.source, scope: .uninstaller))
+            }
+            items += app.associations.filter { !$0.isAppData }
+            let outcome = FileSafety.moveToTrash(items, scope: .uninstaller, extraRoots: [paths.apps], ignoreList: [])
+            try expect(outcome.successCount == items.count, "not all app files moved: \(outcome.results.filter { !$0.success }.map { $0.message ?? "" })")
+            try expect(!FileManager.default.fileExists(atPath: app.bundleURL.path), "app still exists")
+            return "\(items.count) items moved"
+        }
+
+        runner.test("privacy scan finds cache, cookies, history and download records") {
+            var skipped: [SkippedItem] = []
+            let result = PrivacyScanner.scanChromium(browser: .opera, ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(result.items.contains { $0.category == .browserCache }, "cache missing")
+            try expect(result.items.contains { $0.category == .cookies }, "cookies missing")
+            try expect(result.items.contains { $0.category == .browsingHistory }, "history missing")
+            try expect(result.items.contains { $0.category == .downloadHistory }, "download history missing")
+            return "\(result.items.count) items"
+        }
+
+        runner.test("clearing download history keeps downloaded files") {
+            var downloadSkipped: [SkippedItem] = []
+            let scan = PrivacyScanner.scanChromium(browser: .opera, ignoreList: [], skipped: &downloadSkipped, cancelled: { false })
+            guard let db = scan.items.first(where: { $0.category == .downloadHistory }) else {
+                throw TestFailure.failed("download history row missing")
+            }
+            let downloaded = paths.home.appendingPathComponent("Downloads/report.pdf")
+            try expect(FileManager.default.fileExists(atPath: downloaded.path), "fixture download missing")
+            let result = PrivacyScanner.clearDownloadHistory(item: db)
+            try expect(result.success, "clear failed: \(result.message ?? "")")
+            try expect(FileManager.default.fileExists(atPath: downloaded.path), "downloaded file was deleted")
+            let count = Shell.run(FsTool.sqlitePath, [db.path, "SELECT COUNT(*) FROM downloads;"])
+            try expect(count.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "0", "download rows remain: \(count.stdout)")
+            return "rows cleared, file kept"
+        }
+
+        runner.test("Safari download history clear keeps a valid plist") {
+            let plist = paths.home.appendingPathComponent("Library/Safari/Downloads.plist")
+            let fp = FileSafety.fingerprint(of: plist)!
+            let item = ScanItem.make(url: plist, category: .downloadHistory, size: fp.size, fingerprint: fp, location: "Safari", bundleID: "com.apple.Safari", scope: .privacy)
+            let result = PrivacyScanner.clearDownloadHistory(item: item)
+            try expect(result.success, "Safari clear failed: \(result.message ?? "")")
+            let data = try Data(contentsOf: plist)
+            let object = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
+            try expect((object as? [Any])?.isEmpty == true, "Safari downloads plist is not empty")
+            try expect(FileManager.default.fileExists(atPath: paths.home.appendingPathComponent("Downloads/report.pdf").path), "Safari file was deleted")
+            return "plist cleared"
+        }
+
+        runner.test("extension scan reads manifest and enabled state") {
+            var skipped: [SkippedItem] = []
+            var profiles: [String] = []
+            let records = ExtensionsScanner.scanChromium(
+                bundleID: BrowserKind.opera.bundleID,
+                appName: "Opera",
+                profileRoot: paths.home.appendingPathComponent("Library/Application Support/com.operasoftware.Opera", isDirectory: true),
+                managementURL: "opera://extensions",
+                provider: "Opera",
+                profiles: &profiles,
+                skipped: &skipped,
+                cancelled: { false }
+            )
+            guard let record = records.first(where: { $0.name == "Test Extension" }) else {
+                throw TestFailure.failed("extension not found")
+            }
+            try expect(record.version == "1.2.3", "version wrong")
+            try expect(record.enabled == true, "enabled state wrong")
+            return "manifest and state read"
+        }
+
+        runner.test("login item scan parses user LaunchAgents") {
+            var notes: [String] = []
+            var skipped: [SkippedItem] = []
+            let fresh: [String: Any] = ["Label": "com.test.login", "Program": "/bin/ls"]
+            let agentURL = paths.home.appendingPathComponent("Library/LaunchAgents/com.test.login.plist")
+            try PropertyListSerialization.data(fromPropertyList: fresh, format: .xml, options: 0).write(to: agentURL)
+            let records = LoginItemsScanner.scanLaunchAgents(notes: &notes, skipped: &skipped, cancelled: { false })
+            try expect(records.contains { $0.identifier == "com.test.login" }, "fresh agent missing")
+            try expect(records.contains { $0.identifier == "com.test.login" }, "login agent missing")
+            try expect(records.contains { $0.identifier == "com.test.good" }, "good agent missing")
+            try expect(records.allSatisfy { $0.manageability == .manageable }, "manageability wrong")
+            return "\(records.count) agents"
+        }
+
+        runner.test("background item parsing is read-only and typed") {
+            let block = [
+                "#1:",
+                "     UUID: ABC",
+                "     Name: Example",
+                "Developer Name: Example Inc",
+                "     Type: login item (0x10)",
+                "Disposition: [enabled, allowed] (0x9)",
+                " Identifier: com.example.login",
+                "        URL: /Applications/Example.app"
+            ].joined(separator: "\n")
+            let fields = LoginItemsScanner.parseFields(block)
+            try expect(fields["Name"] == "Example", "name not parsed")
+            try expect(fields["Identifier"] == "com.example.login", "identifier not parsed")
+            return "fields parsed"
+        }
+
+        runner.test("background item dump yields every indented item once") {
+            let dump = [
+                "========================",
+                " Records for UID -2 : FFFF",
+                "========================",
+                "",
+                " Items:",
+                "",
+                " #1:",
+                "                 UUID: AAA",
+                "                 Name: Docker",
+                "           Identifier: Docker",
+                "          Disposition: [disabled, allowed, not notified] (0x2)",
+                "  Embedded Item Identifiers:",
+                "    #1: 16.com.docker.vmnetd",
+                "",
+                " #2:",
+                "                 UUID: BBB",
+                "                 Name: OneDrive",
+                "           Identifier: com.microsoft.OneDrive",
+                "          Disposition: [enabled, allowed, notified] (0x3)",
+                "                  URL: file:///Applications/OneDrive.app/",
+                "========================",
+                " Records for UID 501 : CCCC",
+                "========================",
+                " #1:",
+                "                 UUID: AAA",
+                "                 Name: Docker",
+                "           Identifier: Docker",
+                " #2:",
+                "                 UUID: DDD",
+                "                 Name: (null)",
+                "       Developer Name: (null)",
+                "           Identifier: com.example.helper",
+                "                  URL: (null)"
+            ].joined(separator: "\n")
+            let records = LoginItemsScanner.parseBackgroundItems(dump)
+            try expect(records.map(\.name) == ["Docker", "OneDrive", "com.example.helper"], "items: \(records.map(\.name))")
+            try expect(Set(records.map(\.id)).count == records.count, "duplicate ids")
+            try expect(records[0].enabled == false && records[1].enabled == true, "disposition not parsed")
+            try expect(records[2].path == nil, "null URL kept")
+            try expect(records[2].publisher != "(null)", "null developer shown")
+            try expect(records.allSatisfy { $0.manageability == .systemManaged }, "background items must stay read-only")
+            return "\(records.count) items"
+        }
+
+        runner.test("volume lookup matches a volume root, not the startup disk") {
+            let startup = FileSafety.volumeInfo(for: URL(fileURLWithPath: "/"))
+            try expect(startup?.url.path == "/", "startup disk not matched")
+            let home = FileSafety.volumeInfo(for: AppPaths.home)
+            try expect(home != nil, "home volume not matched")
+            for volume in FileSafety.volumes() where volume.url.path != "/" {
+                let root = FileSafety.volumeInfo(for: volume.url)
+                try expect(root?.url.path == volume.url.path, "\(volume.url.path) matched \(root?.url.path ?? "nil")")
+                let inside = FileSafety.volumeInfo(for: volume.url.appendingPathComponent("folder/file"))
+                try expect(inside?.url.path == volume.url.path, "path inside \(volume.url.path) matched \(inside?.url.path ?? "nil")")
+            }
+            return "\(FileSafety.volumes().count) volumes"
+        }
+
+        runner.test("power parser understands minutes and toggles") {
+            let parsed = PowerReader.splitSetting("displaysleep 5")
+            try expect(parsed?.key == "displaysleep" && parsed?.value == "5", "split failed")
+            try expect(PowerReader.formatValue(key: "displaysleep", value: "0") == L("Never"), "zero should be Never")
+            try expect(PowerReader.formatValue(key: "powernap", value: "1") == L("On"), "toggle wrong")
+            let snapshot = PowerReader.read()
+            try expect(!snapshot.settings.isEmpty, "pmset returned no settings")
+            return "\(snapshot.settings.count) settings"
+        }
+
+        runner.test("security parsers read firewall, FileVault, SIP and Gatekeeper") {
+            try expect(SecurityReader.parseFirewallState("Firewall is enabled. (State = 1)") == .init(isOn: true, blocksAll: false), "state 1")
+            try expect(SecurityReader.parseFirewallState("Firewall is disabled. (State = 0)") == .init(isOn: false, blocksAll: false), "state 0")
+            try expect(SecurityReader.parseFirewallState("Firewall is blocking all non-essential incoming connections. (State = 2)") == .init(isOn: true, blocksAll: true), "state 2")
+            try expect(SecurityReader.parseStealthMode("Firewall stealth mode is off") == false, "stealth off")
+            try expect(SecurityReader.parseStealthMode("Firewall stealth mode is on") == true, "stealth on")
+            let signed = SecurityReader.parseAllowSigned("Automatically allow built-in signed software ENABLED.\nAutomatically allow downloaded signed software DISABLED.")
+            try expect(signed.builtIn == true && signed.downloaded == false, "allow signed")
+            let apps = SecurityReader.parseFirewallApps("Total number of apps = 2 \n1 : /Applications/A.app/Contents/MacOS/A \n             (Allow incoming connections)\n2 : /usr/local/bin/tool \n             (Block incoming connections)\n")
+            try expect(apps.count == 2 && apps[0].allowsIncoming && !apps[1].allowsIncoming && apps[0].name == "A", "firewall apps \(apps)")
+            try expect(SecurityReader.parseFileVault("FileVault is On.") == .on, "fv on")
+            try expect(SecurityReader.parseFileVault("FileVault is Off.") == .off, "fv off")
+            try expect(SecurityReader.parseFileVault("FileVault is On.\nEncryption in progress: Percent completed = 12") == .encrypting, "fv encrypting")
+            try expect(SecurityReader.parseSIP("System Integrity Protection status: enabled.") == .enabled, "sip on")
+            try expect(SecurityReader.parseSIP("System Integrity Protection status: disabled.") == .disabled, "sip off")
+            try expect(SecurityReader.parseSIP("System Integrity Protection status: unknown (Custom Configuration).") == .custom, "sip custom")
+            try expect(SecurityReader.parseGatekeeper("assessments enabled") == true && SecurityReader.parseGatekeeper("assessments disabled") == false, "gatekeeper")
+            return "all parsers"
+        }
+
+        runner.test("security lsof parser groups listeners and rates exposure") {
+            let sample = """
+            p987
+            crapportd
+            f12
+            PTCP
+            n*:49160
+            TST=LISTEN
+            TQR=0
+            f13
+            PTCP
+            n*:49160
+            TST=LISTEN
+            f21
+            PTCP
+            n[fe80:b::9c:4caa:a50c:339a]:49162->[fe80:b::14c3:7176:c441:aace]:49153
+            TST=ESTABLISHED
+            p1344
+            cGoogle Chrome H
+            f30
+            PTCP
+            n192.168.68.58:62287->107.170.69.10:443
+            TST=ESTABLISHED
+            f31
+            PTCP
+            n[2a02:1812:1720:c00::5]:51632->[2600:1901:0:9e23::1]:443
+            TST=ESTABLISHED
+            p12647
+            cclaude
+            f40
+            PTCP
+            n127.0.0.1:51614
+            TST=LISTEN
+            p501
+            cControlCenter
+            f7
+            PTCP
+            n*:7000
+            TST=LISTEN
+            """
+            let sockets = SecurityReader.parseLsof(sample)
+            try expect(sockets.count == 7, "parsed \(sockets.count) sockets")
+            try expect(sockets[3].processName == "Google Chrome H" && sockets[3].pid == 1344, "process fields")
+            try expect(sockets[3].remoteAddress == "107.170.69.10" && sockets[3].remotePort == "443", "ipv4 endpoint")
+            try expect(sockets[4].remoteAddress == "2600:1901:0:9e23::1" && sockets[4].localPort == "51632", "ipv6 endpoint")
+            let listeners = SecurityReader.groupListeners(sockets)
+            try expect(listeners.count == 3, "grouped \(listeners.count) listeners")
+            try expect(listeners.filter { $0.exposure == .network }.count == 2, "network exposure")
+            try expect(listeners.contains { $0.exposure == .thisMac && $0.localPort == "51614" }, "loopback exposure")
+            let sharing = SecurityReader.sharingCheck(listeners, openPorts: ["22"])
+            try expect(sharing.value.contains(SecurityReader.sharingService(port: "22") ?? "?"), "ssh from probe")
+            try expect(sharing.value.contains(SecurityReader.sharingService(port: "7000") ?? "?"), "AirPlay from listener")
+            try expect(SecurityReader.sharingCheck([], openPorts: []).status == .good, "nothing open")
+            try expect(SecurityReader.exposure(of: "fe80::1%en0") == .localLink, "link-local")
+            try expect(SecurityReader.parseLsof("").isEmpty, "empty output")
+            return "\(listeners.count) listeners"
+        }
+
+        runner.test("security checks flag updates and stale XProtect") {
+            let off = SecurityReader.updateChecks(softwareUpdate: ["CriticalUpdateInstall": false], commerce: nil)
+            try expect(off.first?.status == .attention, "critical off should need attention")
+            let defaults = SecurityReader.updateChecks(softwareUpdate: nil, commerce: nil)
+            try expect(defaults.first?.status == .good, "missing keys use macOS defaults")
+            let now = Date()
+            let stale = SecurityReader.xprotectCheck(definitions: .init(version: "5000", modified: now.addingTimeInterval(-200 * 86_400)), remediator: nil, now: now)
+            try expect(stale.status == .attention, "stale definitions")
+            let fresh = SecurityReader.xprotectCheck(definitions: .init(version: "5377", modified: now.addingTimeInterval(-3 * 86_400)), remediator: .init(version: "171", modified: now), now: now)
+            try expect(fresh.status == .good && fresh.value.contains("5377") && fresh.value.contains("171"), "fresh definitions")
+            let snapshot = SecurityReader.read()
+            try expect(snapshot.checks.count >= 9, "live read returned \(snapshot.checks.count) checks")
+            let summary = snapshot.checks.map { "\($0.id)=\($0.status.rawValue)" }.joined(separator: ",")
+            let network = SecurityReader.readNetwork()
+            try expect(network.error == nil, network.error ?? "")
+            try expect(network.listeners.count + network.connections.count > 0, "lsof returned no sockets for this user")
+            return "\(summary); \(network.listeners.count) listeners, \(network.connections.count) connections"
+        }
+
+        runner.test("history persists and reports outcomes") {
+            let historyURL = paths.home.appendingPathComponent("Library/Application Support/Purr/test-history.json")
+            try? FileManager.default.createDirectory(at: historyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try MainActor.assumeIsolated {
+                let store = HistoryStore(fileURL: historyURL)
+                let outcome = OperationOutcome(title: "Test", message: "Test", results: [ItemResult(path: "/tmp/x", name: "x", category: .cache, success: true, bytes: 10)], bytes: 10)
+                let originalLanguage = L10n.languageCode
+                defer { L10n.languageCode = originalLanguage }
+                L10n.apply(language: .dutch)
+                store.record(module: .disk, actionKey: "Move to Trash", outcome: outcome)
+                let reloaded = HistoryStore(fileURL: historyURL)
+                try expect(reloaded.events.count == 1, "history did not persist")
+                guard var event = reloaded.events.first else { throw TestFailure.failed("missing history event") }
+                try expect(event.bytes == 10, "history bytes wrong")
+                try expect(event.action == "Move to Trash" && event.outcome == "Completed", "history stored translated labels")
+                try expect(event.displayAction == "Naar prullenmand" && event.displayOutcome == "Voltooid", "Dutch history labels wrong")
+                event.action = "Apps verwijderen"
+                event.outcome = "Sommige items konden niet worden verwijderd"
+                store.record(event)
+                L10n.apply(language: .english)
+                let legacy = HistoryStore(fileURL: historyURL).events.first { $0.action == "Apps verwijderen" }
+                try expect(legacy?.displayAction == "Remove apps" && legacy?.displayOutcome == "Some items could not be removed", "legacy history did not follow language")
+                event.action = "Custom operation"
+                try expect(event.displayAction == event.action, "unknown history label was lost")
+            }
+            return "persisted"
+        }
+
+
+        runner.test("update feed signature is verified before offering a version") {
+            let key = Curve25519.Signing.PrivateKey()
+            let publicKey = key.publicKey.rawRepresentation.base64EncodedString()
+            let feedURL = "https://updates.example.test/feed.json"
+            let version = "9.9.9"
+            let payload = "\(version)||\(feedURL)|"
+            let signature = try key.signature(for: Data(payload.utf8)).base64EncodedString()
+            let feed: [String: Any] = ["version": version, "url": feedURL, "signature": signature]
+            MockUpdateProtocol.payload = try JSONSerialization.data(withJSONObject: feed)
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [MockUpdateProtocol.self]
+            let session = URLSession(configuration: configuration)
+            let result = runAsync { await UpdateChecker.check(feedURL: feedURL, publicKeyBase64: publicKey, session: session) }
+            if case .available(let offered) = result {
+                try expect(offered.version == version, "wrong version offered")
+            } else {
+                throw TestFailure.failed("valid signed feed was not accepted: \(result)")
+            }
+            let badPayload: [String: Any] = ["version": version, "url": feedURL, "signature": Data("bad".utf8).base64EncodedString()]
+            MockUpdateProtocol.payload = try JSONSerialization.data(withJSONObject: badPayload)
+            let bad = runAsync { await UpdateChecker.check(feedURL: feedURL, publicKeyBase64: publicKey, session: session) }
+            if case .invalidSignature = bad {
+                // expected
+            } else {
+                throw TestFailure.failed("invalid signature was accepted: \(bad)")
+            }
+            return "signed accepted, tampered rejected"
+        }
+
+        runner.test("app updater parses an appcast and orders versions") {
+            try expect(VersionOrder.isNewer("1.10.2", than: "1.9.9"), "numeric version order")
+            try expect(VersionOrder.isNewer("2.0", than: "2.0-beta"), "release sorts after beta")
+            try expect(VersionOrder.compare("1.0", "1.0.0") == .orderedSame, "missing component should compare as zero")
+            let xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+              <channel>
+                <title>Fixture</title>
+                <item>
+                  <title>Version 2.0.1</title>
+                  <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
+                  <sparkle:version>201</sparkle:version>
+                  <pubDate>Wed, 02 Oct 2024 13:00:00 +0000</pubDate>
+                  <description><![CDATA[<p>Fixes &amp; improvements.</p>]]></description>
+                  <enclosure url="https://example.test/UpdaterTest.zip" length="1234567" type="application/octet-stream"/>
+                </item>
+              </channel>
+            </rss>
+            """
+            let entries = try UpdaterScanner.parseAppcast(Data(xml.utf8))
+            try expect(entries.count == 1, "appcast item count")
+            let entry = entries[0]
+            try expect(entry.shortVersion == "2.0.1", "short version")
+            try expect(entry.buildVersion == "201", "build version")
+            try expect(entry.downloadURL?.absoluteString == "https://example.test/UpdaterTest.zip", "download URL")
+            try expect(entry.updateSize == 1_234_567, "update size")
+            try expect(entry.releaseNotes?.contains("Fixes & improvements") == true, "release notes")
+            try expect(entry.releaseDate != nil, "release date")
+            let listNotes = plainText("<ul><li>Faster scans</li><li>Fixes a crash</li></ul><h2>Other</h2><div>Notes</div>")
+            try expect(listNotes == "• Faster scans\n• Fixes a crash\nOther\nNotes", "list notes ran together: \(listNotes)")
+            return "versions and appcast parsed"
+        }
+
+        runner.test("app updater finds Sparkle, App Store and Apple apps") {
+            let apps = home.appendingPathComponent("Applications", isDirectory: true)
+            try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+            let feed = home.appendingPathComponent("updater-feed.xml")
+            let feedXML = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+              <channel><item>
+                <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
+                <sparkle:version>201</sparkle:version>
+                <description>New things</description>
+                <enclosure url="https://example.test/UpdaterTest.zip" length="4000" type="application/octet-stream"/>
+              </item></channel>
+            </rss>
+            """
+            try Data(feedXML.utf8).write(to: feed)
+
+            func makeApp(_ name: String, bundleID: String, version: String, build: String = "100", feedURL: String?, mas: Bool = false) throws -> URL {
+                let contents = apps.appendingPathComponent("\(name).app/Contents", isDirectory: true)
+                try FileManager.default.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+                try Data("x".utf8).write(to: contents.appendingPathComponent("MacOS/\(name)"))
+                var info: [String: Any] = [
+                    "CFBundleIdentifier": bundleID,
+                    "CFBundleName": name,
+                    "CFBundleShortVersionString": version,
+                    "CFBundleVersion": build,
+                    "CFBundlePackageType": "APPL"
+                ]
+                if let feedURL { info["SUFeedURL"] = feedURL }
+                try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                    .write(to: contents.appendingPathComponent("Info.plist"))
+                if mas {
+                    let receipt = contents.appendingPathComponent("_MASReceipt/receipt")
+                    try FileManager.default.createDirectory(at: receipt.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try Data("receipt".utf8).write(to: receipt)
+                }
+                return contents.deletingLastPathComponent()
+            }
+
+            let sparkleApp = try makeApp("UpdaterTest", bundleID: "com.test.updater", version: "1.0", feedURL: feed.absoluteString)
+            _ = try makeApp("StoreTest", bundleID: "com.test.store", version: "3.0", feedURL: nil, mas: true)
+            _ = try makeApp("AppleTest", bundleID: "com.apple.test", version: "1.0", feedURL: nil)
+            _ = try makeApp("AppleStoreTest", bundleID: "com.apple.storetest", version: "16.0", feedURL: nil, mas: true)
+            let selfUpdating = try makeApp("SelfUpdating", bundleID: "com.test.selfupdating", version: "1.0", feedURL: nil)
+            try FileManager.default.createDirectory(at: selfUpdating.appendingPathComponent("Contents/Frameworks/Sparkle.framework"), withIntermediateDirectories: true)
+            _ = try makeApp("BrokenFeed", bundleID: "com.test.broken", version: "1.0", feedURL: home.appendingPathComponent("missing-feed.xml").absoluteString)
+
+            let result = runAsync {
+                await UpdaterScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
+            }
+            let sparkle = result.records.first { $0.bundleID == "com.test.updater" }
+            try expect(sparkle?.status == .available, "Sparkle update missing")
+            try expect(sparkle?.latestVersion == "2.0.1", "latest version wrong")
+            try expect(sparkle?.actionURL?.absoluteString == "https://example.test/UpdaterTest.zip", "action URL wrong")
+            let store = result.records.first { $0.bundleID == "com.test.store" }
+            try expect(store?.status == .appStore, "App Store app not identified")
+            try expect(store?.actionURL?.scheme == "macappstore", "App Store route wrong")
+            let apple = result.records.first { $0.bundleID == "com.apple.test" }
+            try expect(apple?.status == .appleSoftwareUpdate, "Apple app not identified")
+            try expect(apple?.actionURL?.scheme == "x-apple.systempreferences", "Software Update route wrong")
+            let appleStore = result.records.first { $0.bundleID == "com.apple.storetest" }
+            try expect(appleStore?.status == .appStore, "Apple app from the App Store sent to Software Update")
+            try expect(appleStore?.actionURL?.scheme == "macappstore", "Apple App Store app route wrong")
+            let updatesItself = result.records.first { $0.bundleID == "com.test.selfupdating" }
+            try expect(updatesItself?.status == .noChannel, "app without a published feed was checked")
+            try expect(updatesItself?.errorMessage?.contains("updates itself") == true, "self-updating app not explained")
+            let broken = result.records.first { $0.bundleID == "com.test.broken" }
+            try expect(broken?.status == .failed, "broken feed not reported")
+
+            // Same shortVersion (2.0.1) with older build (100 < 201) should offer a build update.
+            _ = try makeApp("UpdaterTest", bundleID: "com.test.updater", version: "2.0.1", build: "100", feedURL: feed.absoluteString)
+            let buildOnly = runAsync {
+                await UpdaterScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
+            }
+            let buildRecord = buildOnly.records.first { $0.bundleID == "com.test.updater" }
+            try expect(buildRecord?.status == .available, "build-number-only update was missed")
+            try expect(buildRecord?.versionComparison == "2.0.1 (100) → 2.0.1 (201)", "build comparison formatting wrong: \(buildRecord?.versionComparison ?? "nil")")
+
+            // Matching both shortVersion and build reports up-to-date.
+            _ = try makeApp("UpdaterTest", bundleID: "com.test.updater", version: "2.0.1", build: "201", feedURL: feed.absoluteString)
+            let rechecked = runAsync {
+                await UpdaterScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { false })
+            }
+            try expect(rechecked.records.first { $0.bundleID == "com.test.updater" }?.status == .upToDate, "recheck used stale bundle metadata")
+            let ignored = runAsync {
+                await UpdaterScanner.scan(extraFolders: [], ignoreList: [sparkleApp.path], progress: { _ in }, cancelled: { false })
+            }
+            try expect(!ignored.records.contains { $0.bundleID == "com.test.updater" }, "ignored app was checked")
+            let cancelled = runAsync {
+                await UpdaterScanner.scan(extraFolders: [], ignoreList: [], progress: { _ in }, cancelled: { true })
+            }
+            try expect(cancelled.records.isEmpty, "cancelled updater scan returned results")
+            return "Sparkle, App Store, Apple, self-updating, ignored and cancelled apps"
+        }
+
+        runner.test("Dutch and English interface strings resolve") {
+            let previous = L10n.languageCode
+            defer { L10n.languageCode = previous }
+            L10n.languageCode = "en"
+            try expect(Fmt.availableUpdates(1) == "1 update available" && Fmt.availableUpdates(2) == "2 updates available", "English update count wrong")
+            try expect(L("Scan") == "Scan", "English Scan wrong")
+            L10n.languageCode = "nl"
+            try expect(L("Scan") == "Scannen", "Dutch Scan wrong")
+            try expect(L("Disk Cleanup") == "Schijfopruiming", "Dutch Disk Cleanup wrong")
+            try expect(L("Clearing this data will sign you out of websites.") == "Deze gegevens wissen logt je uit bij websites.", "Dutch sign-out warning missing")
+            try expect(L("Clearing history removes the list of sites you visited. You stay signed in.") == "Geschiedenis wissen verwijdert de lijst met bezochte websites. Je blijft ingelogd.", "Dutch history note missing")
+            try expect(Fmt.availableUpdates(1) == "1 update beschikbaar" && Fmt.availableUpdates(0) == "0 updates beschikbaar", "Dutch update count wrong")
+            return "both languages resolve"
+        }
+
+        runner.test("network rates restart after resets, removal or a sampling gap") {
+            let bytes: (received: UInt64, sent: UInt64) = (100, 200)
+            try expect(HealthSampler.networkRates(current: bytes, previous: (80, 160), elapsed: 2) == (10, 20), "normal rates")
+            try expect(HealthSampler.networkRates(current: bytes, previous: (120, 160), elapsed: 2) == (0, 0), "counter reset")
+            try expect(HealthSampler.networkRates(current: bytes, previous: nil, elapsed: 2) == (0, 0), "interface reappeared")
+            try expect(HealthSampler.networkRates(current: bytes, previous: (80, 160), elapsed: 300) == (0, 0), "sleep gap")
+            return "network baselines verified"
+        }
+
+        runner.test("health parsers read counters, swap and pressure safely") {
+            try expect(HealthSampler.parseByteValue("1.50G") == 1_500_000_000, "GB parse wrong")
+            try expect(HealthSampler.parseByteValue("512M") == 512_000_000, "MB parse wrong")
+            let swap = HealthSampler.parseSwap("total = 8192.00M  used = 1024.00M  free = 7168.00M")
+            try expect(swap.total == 8_192_000_000 && swap.used == 1_024_000_000 && swap.free == 7_168_000_000, "swap parse wrong")
+            try expect(HealthSampler.memoryPressureLevel(raw: 1) == .normal, "normal pressure wrong")
+            try expect(HealthSampler.memoryPressureLevel(raw: 2) == .warning, "warning pressure wrong")
+            try expect(HealthSampler.memoryPressureLevel(raw: 4) == .critical, "critical pressure wrong")
+            try expect(HealthSampler.processStatus(2) == L("Running"), "process status wrong")
+            try expect(HealthSampler.intFromIOReg("  |   \"CycleCount\" = 278", key: "CycleCount") == 278, "ioreg int wrong")
+            let ioreg = "\"Statistics\" = {\"Bytes (Read)\"=100,\"Bytes (Write)\"=200} \"Statistics\" = {\"Bytes (Read)\"=50,\"Bytes (Write)\"=25}"
+            try expect(HealthSampler.sumStatistic(in: ioreg, key: "Bytes (Read)") == 150, "read sum wrong")
+            try expect(HealthSampler.sumStatistic(in: ioreg, key: "Bytes (Write)") == 225, "write sum wrong")
+            return "parsers verified"
+        }
+
+        runner.test("health alerts cover memory, CPU, disk, Trash, drives and external volumes") {
+            try MainActor.assumeIsolated {
+                let settings = AppSettings()
+                let previous = (
+                    settings.memoryPressureAlert, settings.highCPUAlert, settings.highCPUThreshold,
+                    settings.diskSpaceAlert, settings.diskSpaceThresholdGB,
+                    settings.trashReminder, settings.trashThresholdMB,
+                    settings.driveHealthAlert, settings.externalDriveAlert, settings.notificationsEnabled
+                )
+                defer {
+                    settings.memoryPressureAlert = previous.0
+                    settings.highCPUAlert = previous.1
+                    settings.highCPUThreshold = previous.2
+                    settings.diskSpaceAlert = previous.3
+                    settings.diskSpaceThresholdGB = previous.4
+                    settings.trashReminder = previous.5
+                    settings.trashThresholdMB = previous.6
+                    settings.driveHealthAlert = previous.7
+                    settings.externalDriveAlert = previous.8
+                    settings.notificationsEnabled = previous.9
+                }
+                settings.memoryPressureAlert = true
+                settings.highCPUAlert = true
+                settings.highCPUThreshold = 85
+                settings.diskSpaceAlert = true
+                settings.diskSpaceThresholdGB = 100
+                settings.trashReminder = true
+                settings.trashThresholdMB = 1
+                settings.driveHealthAlert = true
+                settings.externalDriveAlert = true
+                settings.notificationsEnabled = false
+
+                let historyURL = paths.home.appendingPathComponent("Library/Application Support/Purr/alert-history.json")
+                let activityURL = paths.home.appendingPathComponent("Library/Application Support/Purr/alert-activity.json")
+                let model = HealthModel(settings: settings, cleanupHistory: HistoryStore(fileURL: historyURL), activity: HealthHistoryStore(fileURL: activityURL))
+                try expect(model.highestSeverity == nil, "unmeasured health reported a severity")
+                model.trashBytes = 5_000_000_000
+
+                var snapshot = HealthSnapshot()
+                snapshot.cpu.usageFraction = 0.95
+                snapshot.cpu.warmedUp = true
+                snapshot.memory.pressure = .critical
+                snapshot.memory.totalBytes = 16_000_000_000
+                snapshot.memory.usedBytes = 14_000_000_000
+                snapshot.drives = [DriveHealth(id: "disk9", model: "Test Drive", sizeBytes: 1_000_000_000, isInternal: false, isSolidState: true, smartStatus: "Failing", busProtocol: "USB", volumeIDs: ["v1"])]
+                snapshot.volumes = [
+                    VolumeHealth(id: "root", name: "Macintosh HD", mountPath: "/", device: "/dev/disk1s1", totalBytes: 100_000_000_000, availableBytes: 1_000_000_000, isInternal: true, isRemovable: false, isEjectable: false, isReadOnly: false, filesystem: "APFS", driveID: "disk1", smartStatus: "Verified", isSystemVolume: true),
+                    VolumeHealth(id: "usb", name: "USB", mountPath: "/Volumes/USB", device: "/dev/disk9s1", totalBytes: 1_000_000_000, availableBytes: 500_000_000, isInternal: false, isRemovable: true, isEjectable: true, isReadOnly: false, filesystem: "ExFAT", driveID: "disk9", smartStatus: "Failing", isSystemVolume: false)
+                ]
+                for _ in 0..<3 { model.evaluateForTesting(snapshot) }
+                let kinds = Set(model.activeAlerts.map(\.kind))
+                try expect(kinds.contains(.memoryPressure), "memory pressure alert missing")
+                try expect(kinds.contains(.highCPU), "CPU alert missing")
+                try expect(kinds.contains(.lowDisk), "low disk alert missing")
+                try expect(kinds.contains(.largeTrash), "Trash alert missing")
+                try expect(kinds.contains(.externalDrive), "external drive alert missing")
+                try expect(kinds.contains(.driveHealth), "drive health alert missing")
+                try expect(model.highestSeverity == .critical, "critical severity not reported")
+            }
+            return "six alert kinds evaluated"
+        }
+
+        runner.test("activity history stores only numeric readings") {
+            let url = paths.home.appendingPathComponent("Library/Application Support/Purr/health-history-test.json")
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try MainActor.assumeIsolated {
+                let store = HealthHistoryStore(fileURL: url)
+                let sample = HealthHistorySample(
+                    date: Date(),
+                    cpuPercent: 12,
+                    memoryUsedBytes: 1_000,
+                    memoryTotalBytes: 2_000,
+                    memoryPressure: .normal,
+                    diskFreeBytes: 3_000,
+                    diskTotalBytes: 4_000,
+                    networkInBytesPerSecond: 5,
+                    networkOutBytesPerSecond: 6,
+                    batteryPercent: 77,
+                    thermalState: L("Nominal")
+                )
+                store.append(sample)
+                let reloaded = HealthHistoryStore(fileURL: url)
+                try expect(reloaded.samples.count == 1, "activity history did not persist")
+                try expect(reloaded.samples.first?.cpuPercent == 12, "activity CPU wrong")
+                try expect(HealthTrendMetric.cpu.value(sample) == 12, "trend CPU wrong")
+                try expect(HealthTrendMetric.disk.value(sample) == 0.000003, "trend disk wrong")
+                reloaded.clear()
+                try expect(HealthHistoryStore(fileURL: url).samples.isEmpty, "activity clear failed")
+            }
+            return "numeric history persisted and cleared"
+        }
+
+        runner.test("process actions refuse the wrong process") {
+            let protected = ProcessReading(pid: 1, name: "launchd", path: "/sbin/launchd", canManage: false)
+            try expect(!ProcessActions.stillMatches(protected), "protected process accepted")
+            let own = ProcessReading(pid: getpid(), name: "Purr", path: nil, canManage: true)
+            try expect(!ProcessActions.stillMatches(own), "own process accepted")
+            try expect(ProcessActions.responsiveness(of: getpid()) == nil || ProcessActions.responsiveness(of: getpid()) == true, "responsiveness returned an impossible value")
+            return "identity guards verified"
+        }
+
+        runner.test("permission failures are reported, not hidden") {
+            let denied = paths.home.appendingPathComponent("Library/Logs/denied")
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: denied.path)
+            var skipped: [SkippedItem] = []
+            _ = DiskCleanupScanner.scanLogs(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: denied.path)
+            try expect(skipped.contains { $0.unreadable == true && $0.path.hasSuffix("/denied") }, "permission denial not reported")
+            var rescanned: [SkippedItem] = []
+            _ = DiskCleanupScanner.scanLogs(ignoreList: [], skipped: &rescanned, cancelled: { false })
+            try expect(!rescanned.contains { $0.path.hasSuffix("/denied") }, "permission failure persisted after access was restored")
+            return "permission denial and recovery recorded"
+        }
+
+        runner.test("MacOSVersion, PowerReader and Sparkle appcast edge cases") {
+            let currentOS = MacOSVersion.current
+            try expect(currentOS.first?.isNumber == true, "MacOSVersion.current must be numeric regardless of locale, got \(currentOS)")
+            try expect(MacOSVersion.isAtLeast("12.0"), "current macOS should satisfy 12.0")
+            try expect(PowerReader.formatValue(key: "standbydelayhigh", value: "86400") == L("%d hours", 24), "standbydelayhigh seconds formatting wrong")
+            try expect(PowerReader.formatValue(key: "highstandbythreshold", value: "50") == "50%", "highstandbythreshold percent formatting wrong")
+
+            let xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+              <channel>
+                <item>
+                  <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
+                  <sparkle:version>200</sparkle:version>
+                  <enclosure url="https://example.test/App-2.0.0.zip" length="5000000" type="application/octet-stream"/>
+                  <sparkle:deltas>
+                    <enclosure url="https://example.test/App-2.0.0.delta" sparkle:deltaFrom="199" length="12000" type="application/octet-stream"/>
+                  </sparkle:deltas>
+                </item>
+                <item>
+                  <sparkle:channel>beta</sparkle:channel>
+                  <sparkle:shortVersionString>3.0.0-beta</sparkle:shortVersionString>
+                  <sparkle:version>300</sparkle:version>
+                  <enclosure url="https://example.test/App-3.0.0-beta.zip" length="5000000" type="application/octet-stream"/>
+                </item>
+                <item>
+                  <sparkle:shortVersionString>2.5.0</sparkle:shortVersionString>
+                  <sparkle:version>250</sparkle:version>
+                  <enclosure url="https://example.test/App-win.exe" sparkle:os="windows" length="5000000" type="application/octet-stream"/>
+                </item>
+              </channel>
+            </rss>
+            """
+            let entries = try UpdaterScanner.parseAppcast(Data(xml.utf8))
+            try expect(entries.count == 1, "beta channel and non-macOS enclosures should be excluded, got \(entries.count)")
+            try expect(entries[0].downloadURL?.absoluteString == "https://example.test/App-2.0.0.zip", "delta enclosure overwrote main download URL")
+            try expect(entries[0].updateSize == 5_000_000, "delta enclosure overwrote main update size")
+            return "locale version, pmset seconds/percent and appcast deltas verified"
+        }
+
+        runner.test("file safety, symlink Trash, alias and parser regressions") {
+            try expect(!FileSafety.canonicalPath("/nonexistent-purr-check").hasPrefix("//"), "canonicalPath produced double leading slash")
+            try expect(!FileSafety.isAppleIdentifier("com.applebees.app"), "isAppleIdentifier matched non-Apple prefix")
+            let scriptsPath = AppPaths.applicationScripts.appendingPathComponent("com.test.app")
+            try expect(FileSafety.isPathAllowed(scriptsPath, scope: .uninstaller), "Application Scripts should be allowed for uninstaller")
+            try expect(!FileSafety.isPathAllowed(URL(fileURLWithPath: "/Library/Preferences/foo.plist"), scope: .uninstaller, extraRoots: [URL(fileURLWithPath: "/Library/Preferences")]), "uninstaller allowed /Library")
+
+            // Symlink in Trash can be emptied without touching its target.
+            let target = paths.home.appendingPathComponent("Documents/trash-symlink-target.txt")
+            try Data("safe".utf8).write(to: target)
+            try? FileManager.default.createDirectory(at: AppPaths.trash, withIntermediateDirectories: true)
+            let trashLink = AppPaths.trash.appendingPathComponent("dangling-or-live-link")
+            try? FileManager.default.removeItem(at: trashLink)
+            try FileManager.default.createSymbolicLink(at: trashLink, withDestinationURL: target)
+            if let fp = FileSafety.fingerprint(of: trashLink) {
+                let trashItem = ScanItem.make(url: trashLink, category: .trash, size: fp.size, fingerprint: fp, location: "~/.Trash", scope: .trash)
+                let outcome = FileSafety.emptyTrash([trashItem])
+                try expect(outcome.successCount == 1, "emptyTrash refused symlink in Trash")
+                try expect(!FileSafety.existsIncludingSymlink(trashLink), "symlink still in Trash")
+                try expect(FileManager.default.fileExists(atPath: target.path), "emptyTrash deleted symlink target")
+            }
+
+            // Regular file ending in .alias must not be flagged as a broken Finder alias.
+            let regularAlias = paths.home.appendingPathComponent("Documents/shell.alias")
+            try Data("alias ll='ls -la'\n".utf8).write(to: regularAlias)
+            var aliasSkipped: [SkippedItem] = []
+            let aliases = MaintenanceScanner.scanAliases(ignoreList: [], skipped: &aliasSkipped, cancelled: { false })
+            try expect(!aliases.contains { $0.url.lastPathComponent == "shell.alias" }, "regular .alias file falsely flagged as broken alias")
+
+            // Disallowed BTM item must be reported as disabled, and IPv6 wildcard lsof socket must be tcp6.
+            let btm = """
+             #1:
+             UUID: 00000000-0000-0000-0000-000000000099
+             Name: Disallowed Helper
+             Identifier: com.example.disallowed
+             Disposition: [enabled, disallowed, visible, notified]
+            """
+            let btmRecords = LoginItemsScanner.parseBackgroundItems(btm)
+            try expect(btmRecords.first?.enabled == false, "disallowed BTM item reported as enabled")
+
+            let lsof = "p990\ncrapportd\nf11\ntIPv4\nn*:52593\nTST=LISTEN\nf12\ntIPv6\nn*:52593\nTST=LISTEN\n"
+            let grouped = SecurityReader.groupListeners(SecurityReader.parseLsof(lsof))
+            try expect(grouped.count == 1 && grouped[0].proto == "tcp46", "IPv4+IPv6 wildcard listeners did not merge into tcp46")
+
+            // Multiple external drive alerts must have distinct IDs.
+            let a1 = HealthAlert(kind: .externalDrive, severity: .info, title: "External drive connected: DiskA", detail: "", date: Date())
+            let a2 = HealthAlert(kind: .externalDrive, severity: .info, title: "External drive connected: DiskB", detail: "", date: Date())
+            try expect(a1.id != a2.id, "duplicate HealthAlert IDs for distinct drives")
+
+            // DiskCleanupModel mode switch must clear stale local report.
+            try MainActor.assumeIsolated {
+                let settings = AppSettings()
+                let disk = DiskCleanupModel(settings: settings, ignoreList: IgnoreListStore(), history: HistoryStore())
+                let sampleFile = paths.home.appendingPathComponent("Documents/shell.alias")
+                let fp = FileSafety.fingerprint(of: sampleFile)!
+                disk.report = ScanReport(scannedAt: Date(), items: [ScanItem.make(url: sampleFile, category: .cache, size: fp.size, fingerprint: fp, location: "~/Documents", scope: .diskCleanup)], skipped: [])
+                disk.selectedIDs = Set(disk.items.map(\.id))
+                let extVol = VolumeInfo(url: URL(fileURLWithPath: "/Volumes/TestExt"), name: "TestExt", total: 1_000_000, available: 500_000, isExternal: true, isRemovable: true)
+                disk.startExternalScan(extVol)
+                disk.cancel()
+                try expect(disk.report == nil && disk.selectedIDs.isEmpty, "startExternalScan kept stale local report/selection")
+            }
+
+            return "safety, Trash symlink, .alias, BTM, lsof, alert IDs and mode switch verified"
+        }
+
+        runner.test("file safety blocks protected ancestors, own support folder and top-level home dirs") {
+            let blockedForPermanent = [
+                AppPaths.library,
+                AppPaths.applicationSupport,
+                AppPaths.safari,
+                AppPaths.appSupport,
+                AppPaths.appSupport.appendingPathComponent("history.json"),
+                AppPaths.applications,
+                paths.home.appendingPathComponent("Documents", isDirectory: true),
+                paths.home.appendingPathComponent("Desktop", isDirectory: true),
+            ]
+            for url in blockedForPermanent {
+                try expect(!FileSafety.isPathAllowed(url, scope: .permanentDelete), "permanentDelete allowed protected path: \(url.path)")
+            }
+            try expect(!FileSafety.isPathAllowed(AppPaths.appSupport, scope: .diskCleanup), "diskCleanup allowed Purr appSupport")
+            try expect(FileSafety.isPathAllowed(paths.home.appendingPathComponent("Documents/keep.txt"), scope: .permanentDelete), "file inside Documents was wrongly blocked")
+            return "\(blockedForPermanent.count) protected roots refused"
+        }
+
+        runner.test("disk cleanup reports unreadable Trash instead of showing 0 KB") {
+            try FileManager.default.createDirectory(at: AppPaths.trash, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: AppPaths.trash.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: AppPaths.trash.path) }
+            var skipped: [SkippedItem] = []
+            _ = DiskCleanupScanner.scanTrash(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(skipped.contains { $0.unreadable == true && $0.category == .trash }, "unreadable Trash was silently skipped")
+            return "unreadable Trash reported"
+        }
+
+        runner.test("drive temperature converts NVMe Kelvin, deci-Kelvin and Celsius") {
+            let ambient = HealthSampler.driveTemperatureCelsius(raw: 303)
+            try expect(ambient != nil && abs(ambient! - 29.85) < 0.05, "Kelvin 303 wrong: \(String(describing: ambient))")
+            let hot = HealthSampler.driveTemperatureCelsius(raw: 353)
+            try expect(hot != nil && abs(hot! - 79.85) < 0.05, "Kelvin 353 wrong: \(String(describing: hot))")
+            let deci = HealthSampler.driveTemperatureCelsius(raw: 3030)
+            try expect(deci != nil && abs(deci! - 29.85) < 0.05, "deci-Kelvin 3030 wrong: \(String(describing: deci))")
+            try expect(HealthSampler.driveTemperatureCelsius(raw: 38) == 38.0, "direct Celsius wrong")
+            try expect(HealthSampler.driveTemperatureCelsius(raw: 0) == nil, "zero temperature should be nil")
+            try expect(HealthSampler.driveTemperatureCelsius(raw: 99_999) == nil, "out-of-range temperature should be nil")
+            let nativeNet = HealthSampler.nativeNetworkCounters()
+            try expect(!nativeNet.isEmpty, "native sysctl network counters returned empty")
+            return "NVMe Kelvin/deci-Kelvin/Celsius and native network counters verified"
+        }
+
+        runner.test("system extension parser handles disabled, terminated and waiting states") {
+            let output = [
+                "4 extension(s)",
+                "--- com.apple.system_extension.network_extension",
+                "enabled\tactive\tteamID\tbundleID (version)\tname\t[state]",
+                "*\t*\tTEAM1\tcom.example.active (1.2/12)\tActiveExt\t[activated enabled]",
+                "\t\tTEAM1\tcom.example.disabled (1.0/1)\tDisabledExt\t[activated disabled]",
+                "\t\tTEAM1\tcom.example.wait (1.0/1)\tWaitExt\t[activated waiting for user]",
+                "\t\tTEAM1\tcom.example.term (1.0/1)\tTermExt\t[terminated waiting to uninstall on reboot]"
+            ].joined(separator: "\n")
+            let parsed = ExtensionsScanner.parseSystemExtensions(output)
+            try expect(parsed.count == 4, "expected 4 system extensions, got \(parsed.count)")
+            let byName = Dictionary(uniqueKeysWithValues: parsed.map { ($0.name, $0.enabled) })
+            try expect(byName["ActiveExt"] == true, "active extension should be enabled")
+            try expect(byName["DisabledExt"] == false, "disabled extension wrongly marked enabled")
+            try expect(byName["WaitExt"] == false, "waiting-for-user extension wrongly marked enabled")
+            try expect(byName["TermExt"] == false, "terminated extension wrongly marked enabled")
+            return "4 states parsed accurately"
+        }
+
+        runner.test("maintenance keeps unmounted volume links informational and skips macOS plists") {
+            let externalLink = paths.home.appendingPathComponent("Desktop/External Volume Link")
+            try? FileManager.default.removeItem(at: externalLink)
+            try FileManager.default.createSymbolicLink(atPath: externalLink.path, withDestinationPath: "/Volumes/PurrUnmountedDisk/data")
+            let loginwindowPlist = AppPaths.preferences.appendingPathComponent("loginwindow.plist")
+            let purrPlist = AppPaths.preferences.appendingPathComponent("com.fettle.app.plist")
+            try Data("corrupt".utf8).write(to: loginwindowPlist)
+            try Data("corrupt".utf8).write(to: purrPlist)
+            defer {
+                try? FileManager.default.removeItem(at: externalLink)
+                try? FileManager.default.removeItem(at: loginwindowPlist)
+                try? FileManager.default.removeItem(at: purrPlist)
+            }
+            var aliasSkipped: [SkippedItem] = []
+            let aliases = MaintenanceScanner.scanAliases(ignoreList: [], skipped: &aliasSkipped, cancelled: { false })
+            let extFinding = aliases.first { $0.url.lastPathComponent == "External Volume Link" }
+            try expect(extFinding != nil && extFinding?.isInformational == true, "unmounted volume symlink was not kept informational")
+            var prefSkipped: [SkippedItem] = []
+            let brokenPrefs = MaintenanceScanner.scanBrokenPreferences(ignoreList: [], skipped: &prefSkipped, cancelled: { false })
+            try expect(!brokenPrefs.contains { $0.url.lastPathComponent == "loginwindow.plist" }, "loginwindow.plist should be skipped")
+            try expect(!brokenPrefs.contains { $0.url.lastPathComponent == "com.fettle.app.plist" }, "com.fettle.app.plist should be skipped")
+            return "unmounted link informational; system/Purr plists excluded"
+        }
+
+        runner.test("privacy scanner uses macOS Firefox cache, preserves session backups and honours ignore list") {
+            let profile = AppPaths.applicationSupport.appendingPathComponent("Firefox/Profiles/test.default-release", isDirectory: true)
+            let sessionBackup = profile.appendingPathComponent("sessionstore-backups/recovery.jsonlz4")
+            let macCache = AppPaths.caches.appendingPathComponent("Firefox/Profiles/test.default-release/cache2/entries/item.bin")
+            try FileManager.default.createDirectory(at: sessionBackup.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: macCache.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("tabs".utf8).write(to: sessionBackup)
+            try Data("cached".utf8).write(to: macCache)
+            var skipped: [SkippedItem] = []
+            let firefox = PrivacyScanner.scanFirefox(ignoreList: [], skipped: &skipped, cancelled: { false })
+            try expect(firefox.items.contains { $0.category == .browserCache && $0.path.contains("/Library/Caches/Firefox/") }, "macOS Firefox cache2 not found")
+            try expect(!firefox.items.contains { $0.path.contains("sessionstore-backups") }, "sessionstore-backups must not be offered for deletion")
+
+            // Clearing download history must respect ignoreList.
+            let safariPlist = paths.home.appendingPathComponent("Library/Safari/Downloads.plist")
+            if let fp = FileSafety.fingerprint(of: safariPlist) {
+                let item = ScanItem.make(url: safariPlist, category: .downloadHistory, size: fp.size, fingerprint: fp, location: "Safari", bundleID: "com.apple.Safari", scope: .privacy)
+                let ignored = PrivacyScanner.clearDownloadHistory(item: item, ignoreList: [safariPlist.path])
+                try expect(!ignored.success && ignored.skipped, "clearDownloadHistory did not respect ignoreList")
+            }
+            return "Firefox cache2, sessionstore preservation and ignoreList verified"
+        }
+
+        runner.test("security update checks report unknown when SoftwareUpdate plist is unreadable") {
+            let unreadable = SecurityReader.updateChecks(softwareUpdate: nil, commerce: nil, softwareUpdateUnreadable: true)
+            try expect(unreadable.count >= 2, "expected at least 2 update checks")
+            try expect(unreadable[0].status == .unknown && unreadable[1].status == .unknown, "unreadable SoftwareUpdate plist should return unknown")
+            return "unreadable plist reports unknown"
+        }
+
+        runner.test("process identity matching uses kernelName and Shell honours cancellation") {
+            let sleeper = Process()
+            sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            sleeper.arguments = ["15"]
+            try sleeper.run()
+            defer {
+                sleeper.terminate()
+                sleeper.waitUntilExit()
+            }
+            let reading = ProcessReading(
+                pid: sleeper.processIdentifier,
+                name: "Friendly Renamed Display",
+                kernelName: "sleep",
+                path: "/bin/sleep",
+                isApplication: false,
+                canManage: true
+            )
+            try expect(ProcessActions.stillMatches(reading), "stillMatches failed when display name differed from kernelName")
+
+            let start = Date()
+            let cancelledRun = Shell.run("/bin/sleep", ["10"], timeout: 10, cancelled: { true })
+            let elapsed = Date().timeIntervalSince(start)
+            try expect(!cancelledRun.succeeded && !cancelledRun.timedOut && elapsed < 1.0, "Shell.run did not honour immediate cancellation (elapsed=\(elapsed))")
+            return "kernelName match and Shell cancellation verified"
+        }
+
+        runner.test("safe Deep scan surfaces reviewable leftovers while protecting system, helpers and Select All") {
+            let fm = FileManager.default
+            // Multi-location plain-name leftover (OldWidget in App Support + Preferences)
+            let oldWidgetDir = AppPaths.applicationSupport.appendingPathComponent("OldWidget", isDirectory: true)
+            let oldWidgetPlist = AppPaths.preferences.appendingPathComponent("OldWidget.plist")
+            // Corroborated plain-name leftover (com.ghostnote.app.plist + App Support/GhostNote)
+            let ghostPlist = AppPaths.preferences.appendingPathComponent("com.ghostnote.app.plist")
+            let ghostDir = AppPaths.applicationSupport.appendingPathComponent("GhostNote", isDirectory: true)
+            // Single uncorroborated plain-name folder (must NOT be flagged)
+            let singleRandom = AppPaths.applicationSupport.appendingPathComponent("SingleRandomTool", isDirectory: true)
+            // Protected macOS / CLI / Purr plain names even in 2+ places (must NOT be flagged)
+            let protectedDir1 = AppPaths.applicationSupport.appendingPathComponent("Animoji", isDirectory: true)
+            let protectedDir2 = AppPaths.caches.appendingPathComponent("Animoji", isDirectory: true)
+            let cliDir1 = AppPaths.applicationSupport.appendingPathComponent("Homebrew", isDirectory: true)
+            let cliDir2 = AppPaths.logs.appendingPathComponent("Homebrew", isDirectory: true)
+            // Shared helper bundle ID in 2 places (must stay informational even in Deep scan)
+            let helperCache = AppPaths.caches.appendingPathComponent("com.orphan.helper", isDirectory: true)
+            let helperPlist = AppPaths.preferences.appendingPathComponent("com.orphan.helper.plist")
+
+            for dir in [oldWidgetDir, ghostDir, singleRandom, protectedDir1, protectedDir2, cliDir1, cliDir2, helperCache] {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                try Data("x".utf8).write(to: dir.appendingPathComponent("data.bin"))
+            }
+            for plist in [oldWidgetPlist, ghostPlist, helperPlist] {
+                let data = try PropertyListSerialization.data(fromPropertyList: ["fixture": true], format: .binary, options: 0)
+                try data.write(to: plist)
+            }
+            defer {
+                for url in [oldWidgetDir, oldWidgetPlist, ghostPlist, ghostDir, singleRandom, protectedDir1, protectedDir2, cliDir1, cliDir2, helperCache, helperPlist] {
+                    try? fm.removeItem(at: url)
+                }
+            }
+
+            func matches(_ item: ScanItem, _ target: URL) -> Bool {
+                FileSafety.canonicalPathPreservingLastComponent(item.url.path) == FileSafety.canonicalPathPreservingLastComponent(target.path)
+            }
+
+            // Standard scan must keep com.single.app informational and exclude plain-name folders.
+            let standardOpts = MaintenanceScanner.Options(deepScan: false, extraAppRoots: [paths.apps], installedBundleIDsOverride: [])
+            let standard = MaintenanceScanner.scan(options: standardOpts, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(standard.items.contains { $0.bundleID == "com.single.app" && $0.isInformational && !$0.isDeepScanCandidate }, "standard scan promoted single-location leftover")
+            try expect(!standard.items.contains { matches($0, oldWidgetDir) }, "standard scan included plain-name folder")
+
+            // Deep scan promotes single-location leftovers, multi-location plain names and corroborated plain names.
+            let deepOpts = MaintenanceScanner.Options(deepScan: true, extraAppRoots: [paths.apps], installedBundleIDsOverride: [])
+            let deep = MaintenanceScanner.scan(options: deepOpts, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(deep.items.contains { $0.bundleID == "com.single.app" && !$0.isInformational && $0.isDeepScanCandidate }, "deep scan missed single-location bundle leftover")
+            try expect(deep.items.contains { matches($0, oldWidgetDir) && $0.isDeepScanCandidate && $0.isAppData }, "deep scan missed multi-location plain-name folder")
+            try expect(deep.items.contains { matches($0, oldWidgetPlist) && $0.isDeepScanCandidate }, "deep scan missed paired plain-name plist")
+            try expect(deep.items.contains { matches($0, ghostDir) && $0.isDeepScanCandidate && $0.isAppData }, "deep scan missed corroborated plain-name folder")
+
+            // Safety invariants: single random folders, macOS/CLI names, and helpers stay protected.
+            try expect(!deep.items.contains { matches($0, singleRandom) }, "deep scan falsely flagged single uncorroborated plain folder")
+            try expect(!deep.items.contains { matches($0, protectedDir1) || matches($0, protectedDir2) }, "deep scan flagged protected macOS folder")
+            try expect(!deep.items.contains { matches($0, cliDir1) || matches($0, cliDir2) }, "deep scan flagged protected CLI folder")
+            try expect(deep.items.contains { $0.bundleID == "com.orphan.helper" && $0.isInformational && !$0.isDeepScanCandidate }, "deep scan must keep shared helpers informational")
+
+            // Build-artifact detection checks.
+            try expect(MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Users/me/Dev/ClearSpace/dist/ClearSpace.app")), "dist/ app not recognised as build artifact")
+            try expect(MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Users/me/Library/Developer/Xcode/DerivedData/Foo/Build/Products/Debug/Foo.app")), "DerivedData app not recognised as build artifact")
+            try expect(!MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Applications/ClearSpace.app")), "/Applications app falsely flagged as build artifact")
+            try expect(!MaintenanceScanner.isBuildArtifactApp(URL(fileURLWithPath: "/Users/me/Downloads/ClearSpace.app")), "Downloads app falsely flagged as build artifact")
+
+            // Select All must NEVER select Deep scan candidates, while manual toggle works.
+            try MainActor.assumeIsolated {
+                let model = MaintenanceModel(settings: AppSettings(), ignoreList: IgnoreListStore(), history: HistoryStore())
+                model.deepScan = true
+                model.report = deep
+                model.selectAll(query: "")
+                let selected = model.selectedItems()
+                try expect(!selected.contains { $0.isDeepScanCandidate }, "Select All must never select Deep scan candidates")
+                if let candidate = deep.items.first(where: { $0.isDeepScanCandidate }) {
+                    model.toggle(candidate)
+                    try expect(model.selectedIDs.contains(candidate.id), "manual selection of Deep scan candidate failed")
+                } else {
+                    throw TestFailure.failed("no deep scan candidate available to toggle")
+                }
+            }
+
+            // Uninstaller leftover scan respects deepScan flag.
+            let stdLeft = UninstallerScanner.scanRemovedAppLeftovers(extraFolders: [paths.apps.path], deepScan: false, ignoreList: [], progress: { _ in }, cancelled: { false })
+            let deepLeft = UninstallerScanner.scanRemovedAppLeftovers(extraFolders: [paths.apps.path], deepScan: true, ignoreList: [], progress: { _ in }, cancelled: { false })
+            try expect(!stdLeft.items.contains { $0.isDeepScanCandidate }, "standard leftover scan leaked deep candidates")
+            try expect(deepLeft.items.contains { matches($0, oldWidgetDir) && $0.isDeepScanCandidate }, "deep leftover scan missed OldWidget")
+
+            return "Deep scan rules, exclusions, build-artifact filter and Select All guard verified"
+        }
+
+        runner.test("optimize diagnostics evaluate memory, thermal, Low Power Mode, disk headroom, startup load, caches and uptime") {
+            let healthySnap = HealthSnapshot(
+                cpu: CPUReading(usageFraction: 0.18, coreCount: 10, load1: 1.5, uptime: 2 * 86_400, warmedUp: true),
+                memory: MemoryReading(totalBytes: 16_000_000_000, usedBytes: 8_000_000_000, swapUsedBytes: 250_000_000, pressure: .normal),
+                volumes: [VolumeHealth(id: "/", name: "Macintosh HD", mountPath: "/", device: "disk3s1", totalBytes: 500_000_000_000, availableBytes: 250_000_000_000, isInternal: true, isRemovable: false, isEjectable: false, isReadOnly: false, filesystem: "APFS", driveID: nil, smartStatus: "Verified", isSystemVolume: true)]
+            )
+            let goodChecks = OptimizeScanner.evaluateChecks(OptimizeScanner.DiagnosticInput(
+                health: healthySnap,
+                isLowPowerMode: false,
+                thermalState: .nominal,
+                uptime: 2 * 86_400,
+                enabledUserAgents: 2,
+                invalidAgents: 0,
+                reclaimableBytes: 120_000_000,
+                trashBytes: 0,
+                localSnapshotCount: 0
+            ))
+            try expect(goodChecks.count == 8, "expected 8 optimize checks, got \(goodChecks.count)")
+            try expect(goodChecks.allSatisfy { $0.status == .good }, "healthy snapshot produced non-good checks: \(goodChecks.filter { $0.status != .good }.map(\.id))")
+
+            let strainedSnap = HealthSnapshot(
+                cpu: CPUReading(usageFraction: 0.82, coreCount: 8, load1: 14.0, uptime: 21 * 86_400, warmedUp: true),
+                memory: MemoryReading(totalBytes: 16_000_000_000, usedBytes: 14_500_000_000, swapUsedBytes: 7_000_000_000, pressure: .critical),
+                volumes: [VolumeHealth(id: "/", name: "Macintosh HD", mountPath: "/", device: "disk3s1", totalBytes: 500_000_000_000, availableBytes: 8_000_000_000, isInternal: true, isRemovable: false, isEjectable: false, isReadOnly: false, filesystem: "APFS", driveID: nil, smartStatus: "Verified", isSystemVolume: true)],
+                processes: [ProcessReading(pid: 99, name: "mds_stores", kernelName: "mds_stores", cpuPercent: 48.0, memoryBytes: 300_000_000)]
+            )
+            let strainedChecks = OptimizeScanner.evaluateChecks(OptimizeScanner.DiagnosticInput(
+                health: strainedSnap,
+                isLowPowerMode: true,
+                thermalState: .serious,
+                uptime: 21 * 86_400,
+                enabledUserAgents: 6,
+                invalidAgents: 2,
+                reclaimableBytes: 2_500_000_000,
+                trashBytes: 3_000_000_000,
+                localSnapshotCount: 3,
+                heavyApps: [
+                    ProcessReading(pid: 201, name: "BigA", bundleID: "com.example.a", isApplication: true, cpuPercent: 5, memoryBytes: 900_000_000, canManage: true),
+                    ProcessReading(pid: 202, name: "BigB", bundleID: "com.example.b", isApplication: true, cpuPercent: 5, memoryBytes: 800_000_000, canManage: true),
+                    ProcessReading(pid: 203, name: "BigC", bundleID: "com.example.c", isApplication: true, cpuPercent: 20, memoryBytes: 700_000_000, canManage: true)
+                ]
+            ))
+            let byID = Dictionary(uniqueKeysWithValues: strainedChecks.map { ($0.id, $0) })
+            try expect(byID["memory"]?.status == .critical, "memory check should be critical")
+            try expect(byID["cpu_thermal"]?.status == .attention, "cpu_thermal check should be attention under serious thermal")
+            try expect(byID["cpu_thermal"]?.detail.contains("mds_stores") == true, "cpu_thermal check should mention busy Spotlight indexer")
+            try expect(byID["low_power_mode"]?.status == .attention, "Low Power Mode should flag attention")
+            try expect(byID["disk_headroom"]?.status == .critical, "8 GB free should be critical")
+            try expect(byID["disk_headroom"]?.detail.contains("3") == true, "disk headroom should mention 3 local snapshots")
+            try expect(byID["startup_load"]?.status == .attention, "invalid/many startup agents should flag attention")
+            try expect(byID["caches_trash"]?.status == .attention, "large caches/trash should flag attention")
+            try expect(byID["running_apps"]?.status == .attention, "3 heavy background apps should flag attention")
+            try expect(byID["uptime"]?.status == .attention, "21 day uptime should flag attention")
+
+            let parsedSnaps = OptimizeScanner.parseLocalSnapshots("""
+            Snapshots for disk /:
+            com.apple.TimeMachine.2026-12-14-100000.local
+            com.apple.TimeMachine.2026-12-14-110000.local
+            """)
+            try expect(parsedSnaps.count == 2, "local snapshot parser returned \(parsedSnaps.count)")
+            return "8 checks, indexer attribution, and snapshot parser verified"
+        }
+
+        runner.test("optimize app ranking excludes protected apps and prioritizes heavy background apps") {
+            let apps: [ProcessReading] = [
+                ProcessReading(pid: 10, name: "Finder", bundleID: "com.apple.finder", isApplication: true, cpuPercent: 5, memoryBytes: 400_000_000, canManage: true),
+                ProcessReading(pid: 11, name: "Dock", bundleID: "com.apple.dock", isApplication: true, cpuPercent: 2, memoryBytes: 200_000_000, canManage: true),
+                ProcessReading(pid: 12, name: "Purr", bundleID: "com.fettle.app", isApplication: true, cpuPercent: 1, memoryBytes: 150_000_000, canManage: false, isOwnProcess: true),
+                ProcessReading(pid: 13, name: "LightFront", bundleID: "com.example.front", isApplication: true, isFrontmost: true, cpuPercent: 1, memoryBytes: 100_000_000, canManage: true),
+                ProcessReading(pid: 14, name: "HeavyBG", bundleID: "com.example.heavy", isApplication: true, isFrontmost: false, cpuPercent: 35, memoryBytes: 2_000_000_000, canManage: true),
+                ProcessReading(pid: 15, name: "StuckApp", bundleID: "com.example.stuck", isApplication: true, isFrontmost: false, cpuPercent: 0, memoryBytes: 50_000_000, canManage: true, stillLaunching: true),
+                ProcessReading(pid: 16, name: "SystemTool", bundleID: "com.example.root", isApplication: true, cpuPercent: 10, memoryBytes: 900_000_000, canManage: false)
+            ]
+            let ranked = OptimizeScanner.heavyAppCandidates(from: apps)
+            try expect(!ranked.contains { $0.bundleID == "com.apple.finder" || $0.bundleID == "com.apple.dock" }, "Finder or Dock leaked into candidates")
+            try expect(!ranked.contains { $0.isOwnProcess || !$0.canManage }, "own or unmanageable process leaked")
+            try expect(ranked.map(\.name) == ["StuckApp", "HeavyBG", "LightFront"], "unexpected candidate order: \(ranked.map(\.name))")
+            return "excluded protected apps and ranked \(ranked.count) candidates"
+        }
+
+        runner.test("optimize scanner deduplicates invalid LaunchAgents, excludes Trash, and keeps selections safe") {
+            let fm = FileManager.default
+            let optCache = AppPaths.caches.appendingPathComponent("com.example.optcache", isDirectory: true)
+            let ignoredCache = AppPaths.caches.appendingPathComponent("com.example.optignored", isDirectory: true)
+            try fm.createDirectory(at: optCache, withIntermediateDirectories: true)
+            try fm.createDirectory(at: ignoredCache, withIntermediateDirectories: true)
+            try Data(repeating: 0x55, count: 16_000).write(to: optCache.appendingPathComponent("blob.bin"))
+            try Data(repeating: 0x55, count: 16_000).write(to: ignoredCache.appendingPathComponent("blob.bin"))
+            defer {
+                try? fm.removeItem(at: optCache)
+                try? fm.removeItem(at: ignoredCache)
+            }
+
+            let snap = OptimizeScanner.scan(
+                health: nil,
+                ignoreList: [ignoredCache.path],
+                progress: { _ in },
+                cancelled: { false }
+            )
+            try expect(snap.cleanupItems.contains { $0.url.lastPathComponent == "com.example.optcache" }, "optimize scanner missed cache")
+            try expect(!snap.cleanupItems.contains { $0.url.lastPathComponent == "com.example.optignored" }, "optimize scanner did not respect ignore list")
+            try expect(!snap.cleanupItems.contains { $0.category == .trash }, "optimize cleanupItems must never contain Trash")
+
+            // Invalid LaunchAgents in cleanupItems must not be duplicated in startupAgents.
+            let invalidPaths = Set(snap.cleanupItems.filter { $0.category == .invalidLaunchAgent }.map {
+                FileSafety.canonicalPathPreservingLastComponent($0.url.standardizedFileURL.path)
+            })
+            let agentPaths = Set(snap.startupAgents.compactMap(\.path).map {
+                FileSafety.canonicalPathPreservingLastComponent(URL(fileURLWithPath: $0).standardizedFileURL.path)
+            })
+            try expect(invalidPaths.isDisjoint(with: agentPaths), "invalid LaunchAgent duplicated across cleanup and startup lists")
+
+            // Cancellation safety.
+            let cancelled = OptimizeScanner.scan(health: nil, ignoreList: [], progress: { _ in }, cancelled: { true })
+            try expect(cancelled.cleanupItems.isEmpty, "cancelled optimize scan returned items")
+
+            // Select Safe Cleanup never selects apps, startup agents or system tasks.
+            try MainActor.assumeIsolated {
+                let settings = AppSettings()
+                let ignore = IgnoreListStore()
+                let history = HistoryStore()
+                let health = HealthModel(settings: settings, cleanupHistory: history, activity: HealthHistoryStore())
+                let model = OptimizeModel(settings: settings, ignoreList: ignore, history: history, health: health)
+                var populated = snap
+                populated.heavyApps = [
+                    ProcessReading(pid: 4242, name: "HeavyBG", bundleID: "com.example.heavy", isApplication: true, isFrontmost: false, cpuPercent: 20, memoryBytes: 800_000_000, canManage: true),
+                    ProcessReading(pid: 4243, name: "FrontApp", bundleID: "com.example.front", isApplication: true, isFrontmost: true, cpuPercent: 5, memoryBytes: 300_000_000, canManage: true)
+                ]
+                model.snapshot = populated
+                try expect(model.selectedCount == 0, "optimize selection must start empty")
+                model.selectSafeCleanup()
+                try expect(!model.selectedCleanupIDs.isEmpty, "selectSafeCleanup picked nothing")
+                try expect(model.selectedAppPIDs.isEmpty, "selectSafeCleanup must not auto-select apps")
+                try expect(model.selectedAgentIDs.isEmpty, "selectSafeCleanup must not auto-select startup agents")
+                try expect(model.selectedTaskIDs.isEmpty, "selectSafeCleanup must not auto-select system tasks")
+                model.selectBackgroundApps()
+                try expect(model.selectedAppPIDs == [4242], "selectBackgroundApps should exclude frontmost app")
+            }
+
+            return "deduplication, ignore list, Trash separation and safe selection guards verified"
+        }
+
+        runner.test("self-updater verifies checksums, bundle identity, in-place guards and atomic swap") {
+            let fm = FileManager.default
+            let sandbox = paths.home.appendingPathComponent("self-update-test-\(UUID().uuidString)", isDirectory: true)
+            try fm.createDirectory(at: sandbox, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: sandbox) }
+
+            // 1. Guard checks
+            try expect(!SelfUpdater.canInstallInPlace(bundleURL: sandbox.appendingPathComponent("NotAnApp")).allowed, "non-app bundle should be refused")
+            try expect(!SelfUpdater.canInstallInPlace(bundleURL: URL(fileURLWithPath: "/private/var/folders/xx/AppTranslocation/1234/d/Purr.app")).allowed, "translocated app should be refused")
+
+            let validHex = String(repeating: "a", count: 64)
+            try expect(SelfUpdater.canDownloadInApp(UpdateFeed(version: "1.5.1", build: "9", url: "https://example.com/Purr-1.5.1.zip", sha256: validHex, signature: "sig", notes: "- Added feature")), "valid HTTPS zip with sha256 should be downloadable")
+            try expect(!SelfUpdater.canDownloadInApp(UpdateFeed(version: "1.5.1", build: "9", url: "http://example.com/Purr-1.5.1.zip", sha256: validHex, signature: "sig", notes: nil)), "HTTP download must be refused for in-app install")
+            try expect(!SelfUpdater.canDownloadInApp(UpdateFeed(version: "1.5.1", build: "9", url: "https://example.com/Purr-1.5.1.dmg", sha256: validHex, signature: "sig", notes: nil)), "non-ZIP archive must be refused for in-app install")
+            try expect(!SelfUpdater.canDownloadInApp(UpdateFeed(version: "1.5.1", build: "9", url: "https://example.com/Purr-1.5.1.zip", sha256: "short", signature: "sig", notes: nil)), "invalid sha256 must be refused")
+
+            // Helper to build a minimal disposable Purr.app bundle.
+            func makeBundle(at appURL: URL, bundleID: String, version: String) throws {
+                let macOS = appURL.appendingPathComponent("Contents/MacOS", isDirectory: true)
+                try fm.createDirectory(at: macOS, withIntermediateDirectories: true)
+                let exe = macOS.appendingPathComponent("Purr")
+                try Data("#!/bin/sh\nexit 0\n".utf8).write(to: exe)
+                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+                let info: [String: Any] = [
+                    "CFBundleIdentifier": bundleID,
+                    "CFBundleExecutable": "Purr",
+                    "CFBundleName": "Purr",
+                    "CFBundleShortVersionString": version,
+                    "CFBundleVersion": "9",
+                    "CFBundlePackageType": "APPL"
+                ]
+                let plistData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                try plistData.write(to: appURL.appendingPathComponent("Contents/Info.plist"))
+            }
+
+            // 2. Build a zipped 1.5.1 candidate and a 1.5.0 target bundle.
+            let srcDir = sandbox.appendingPathComponent("src", isDirectory: true)
+            let newApp = srcDir.appendingPathComponent("Purr.app", isDirectory: true)
+            try makeBundle(at: newApp, bundleID: "com.fettle.app", version: "1.5.1")
+            let zipURL = sandbox.appendingPathComponent("Purr-1.5.1.zip")
+            let zipped = Shell.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", newApp.path, zipURL.path], timeout: 20)
+            try expect(zipped.succeeded, "could not create fixture update zip: \(zipped.combined)")
+            let goodHash = try SelfUpdater.sha256Hex(of: zipURL)
+
+            // 3. Tampered checksum must fail.
+            let badHash = String(repeating: "0", count: 64)
+            let badFeed = UpdateFeed(version: "1.5.1", build: "9", url: zipURL.absoluteString, sha256: badHash, signature: "sig", notes: "- Test")
+            var gotMismatch = false
+            do {
+                _ = try awaitSelfUpdaterStage(feed: badFeed, bundleID: "com.fettle.app")
+            } catch let error as SelfUpdateError {
+                gotMismatch = (error == .checksumMismatch)
+            }
+            try expect(gotMismatch, "tampered checksum was not rejected")
+
+            // 4. Wrong bundle ID must fail.
+            let goodFeed = UpdateFeed(version: "1.5.1", build: "9", url: zipURL.absoluteString, sha256: goodHash, signature: "sig", notes: "- Test")
+            var gotWrongID = false
+            do {
+                _ = try awaitSelfUpdaterStage(feed: goodFeed, bundleID: "com.other.app")
+            } catch let error as SelfUpdateError {
+                if case .bundleInvalid = error { gotWrongID = true }
+            }
+            try expect(gotWrongID, "mismatched bundle ID was not rejected")
+
+            // 5. Valid archive stages cleanly and swaps atomically into the target bundle.
+            let staged = try awaitSelfUpdaterStage(feed: goodFeed, bundleID: "com.fettle.app")
+            defer { SelfUpdater.cleanupStage(staged) }
+            try expect(staged.verifiedSHA256 == goodHash, "staged hash mismatch")
+
+            let installedDir = sandbox.appendingPathComponent("Applications", isDirectory: true)
+            let installedApp = installedDir.appendingPathComponent("Purr.app", isDirectory: true)
+            try makeBundle(at: installedApp, bundleID: "com.fettle.app", version: "1.5.0")
+            try expect(SelfUpdater.canInstallInPlace(bundleURL: installedApp).allowed, "writable disposable app should allow in-place install")
+
+            let helper = try SelfUpdater.launchInstaller(staged: staged, targetAppURL: installedApp, currentPID: 0, relaunch: false)
+            helper.waitUntilExit()
+            try expect(helper.terminationStatus == 0, "self-update helper failed with status \(helper.terminationStatus)")
+
+            let updatedPlistData = try Data(contentsOf: installedApp.appendingPathComponent("Contents/Info.plist"))
+            let updatedPlist = try PropertyListSerialization.propertyList(from: updatedPlistData, options: [], format: nil) as? [String: Any]
+            try expect((updatedPlist?["CFBundleShortVersionString"] as? String) == "1.5.1", "swapped app did not contain 1.5.1 Info.plist")
+            try expect(!fm.fileExists(atPath: staged.stageRoot.path), "staging directory was not cleaned up after swap")
+
+            return "checksum, bundle ID, guard checks and atomic swap verified"
+        }
+
+        runner.test("rename carries Fettle support data and defaults over to Purr") {
+            let fm = FileManager.default
+            let root = fm.temporaryDirectory.appendingPathComponent("purr-rename-\(UUID().uuidString)", isDirectory: true)
+            defer { try? fm.removeItem(at: root) }
+            let legacy = root.appendingPathComponent("Fettle", isDirectory: true)
+            let current = root.appendingPathComponent("Purr", isDirectory: true)
+            try fm.createDirectory(at: legacy, withIntermediateDirectories: true)
+            try Data("old history".utf8).write(to: legacy.appendingPathComponent("history.json"))
+
+            try expect(AppPaths.migrateLegacySupportIfNeeded(legacy: legacy, current: current), "legacy support folder was not migrated")
+            try expect(fm.fileExists(atPath: current.appendingPathComponent("history.json").path), "history missing after migration")
+            try expect(!fm.fileExists(atPath: legacy.path), "legacy support folder still exists")
+            try fm.createDirectory(at: legacy, withIntermediateDirectories: true)
+            try expect(!AppPaths.migrateLegacySupportIfNeeded(legacy: legacy, current: current), "existing Purr folder must not be overwritten")
+
+            let suiteName = "purr.migration.\(UUID().uuidString)"
+            guard let defaults = UserDefaults(suiteName: suiteName) else { throw TestFailure.failed("test defaults unavailable") }
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            defaults.set("dutch", forKey: "fettle.language")
+            defaults.set("dark", forKey: "fettle.appearance")
+            try MainActor.assumeIsolated {
+                AppSettings.migrateLegacyDefaultsIfNeeded(defaults)
+                try expect(defaults.string(forKey: "purr.language") == "dutch", "legacy language was not migrated")
+                try expect(defaults.string(forKey: "purr.appearance") == "dark", "legacy appearance was not migrated")
+                defaults.set("light", forKey: "fettle.appearance")
+                AppSettings.migrateLegacyDefaultsIfNeeded(defaults)
+                try expect(defaults.string(forKey: "purr.appearance") == "dark", "existing Purr value was overwritten")
+            }
+            return "support folder moved without overwrite; defaults copied once"
+        }
+    }
+
+    private static func awaitSelfUpdaterStage(feed: UpdateFeed, bundleID: String) throws -> StagedUpdate {
+        let semaphore = DispatchSemaphore(value: 0)
+        var outcome: Result<StagedUpdate, Error>?
+        Task.detached {
+            do {
+                let staged = try await SelfUpdater.stageUpdate(
+                    feed: feed,
+                    expectedBundleID: bundleID,
+                    allowLocalFile: true,
+                    verifyCodeSign: false,
+                    progress: { _, _ in }
+                )
+                outcome = .success(staged)
+            } catch {
+                outcome = .failure(error)
+            }
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return try outcome!.get()
+    }
+}
+
+struct HomePaths {
+    var home: URL
+    var apps: URL { home.appendingPathComponent("Applications", isDirectory: true) }
+}
+
+enum Fixture {
+    static func build(home: URL) throws {
+        let fm = FileManager.default
+        func dir(_ relative: String) throws -> URL {
+            let url = home.appendingPathComponent(relative, isDirectory: true)
+            try fm.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+        func file(_ relative: String, size: Int = 4096, modified: Date? = nil) throws -> URL {
+            let url = home.appendingPathComponent(relative)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(repeating: 0x41, count: size).write(to: url)
+            if let modified { try fm.setAttributes([.modificationDate: modified], ofItemAtPath: url.path) }
+            return url
+        }
+        func preference(_ relative: String) throws -> URL {
+            let url = home.appendingPathComponent(relative)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try PropertyListSerialization.data(fromPropertyList: ["fixture": true], format: .binary, options: 0)
+            try data.write(to: url)
+            return url
+        }
+        let old = Date().addingTimeInterval(-10 * 86_400)
+        let recent = Date().addingTimeInterval(-60)
+
+        _ = try dir("Library/Caches/com.example.cache")
+        _ = try file("Library/Caches/com.example.cache/cache.bin", size: 24_000, modified: old)
+        _ = try file("Library/Caches/TemporaryItems/old.tmp", size: 4_000, modified: old)
+        _ = try file("Library/Caches/com.denied")
+        _ = try dir("Library/Logs/denied")
+        _ = try file("Library/Logs/denied/old.log", size: 3_000, modified: old)
+        _ = try file("Library/Logs/old.log", size: 5_000, modified: old)
+        _ = try file("Library/Logs/DiagnosticReports/old.ips", size: 6_000, modified: old)
+        _ = try file("Library/Logs/DiagnosticReports/new.ips", size: 6_000, modified: recent)
+        _ = try file("Library/Application Support/MobileSync/Backup/backup.bin", size: 10_000, modified: old)
+        _ = try file(".Trash/junk.txt", size: 2_000)
+        _ = try file("Documents/keep.txt", size: 1_000)
+        _ = try file("Documents/delete-me.txt", size: 1_000)
+        _ = try file("Documents/target.txt", size: 100)
+        _ = try file("Downloads/report.pdf", size: 12_000)
+        _ = try file("tmp/leftover.tmp", size: 2_000, modified: old)
+
+        let desktop = try dir("Desktop")
+        try fm.createSymbolicLink(atPath: desktop.appendingPathComponent("Broken Link").path, withDestinationPath: "/no/such/target")
+
+        // LaunchAgents: one invalid, one valid.
+        let bad: [String: Any] = ["Label": "com.test.bad", "Program": "/nonexistent/program", "RunAtLoad": true]
+        let good: [String: Any] = ["Label": "com.test.good", "Program": "/bin/ls"]
+        let agents = try dir("Library/LaunchAgents")
+        try PropertyListSerialization.data(fromPropertyList: bad, format: .xml, options: 0).write(to: agents.appendingPathComponent("com.test.bad.plist"))
+        try PropertyListSerialization.data(fromPropertyList: good, format: .xml, options: 0).write(to: agents.appendingPathComponent("com.test.good.plist"))
+        let relative: [String: Any] = ["Label": "com.test.relative", "WorkingDirectory": "/bin", "Program": "ls", "RunAtLoad": true]
+        try PropertyListSerialization.data(fromPropertyList: relative, format: .xml, options: 0).write(to: agents.appendingPathComponent("com.test.relative.plist"))
+        _ = try file("Applications/TestApp.app/Contents/Resources/not-a-program.txt")
+        let appOwnedMissing: [String: Any] = [
+            "Label": "com.test.owned",
+            "Program": home.appendingPathComponent("Applications/TestApp.app/Contents/MacOS/Gone").path,
+        ]
+        try PropertyListSerialization.data(fromPropertyList: appOwnedMissing, format: .xml, options: 0).write(to: agents.appendingPathComponent("com.test.owned.plist"))
+        let appOwnedFile: [String: Any] = [
+            "Label": "com.test.ownedfile",
+            "Program": home.appendingPathComponent("Applications/TestApp.app/Contents/Resources/not-a-program.txt").path,
+        ]
+        try PropertyListSerialization.data(fromPropertyList: appOwnedFile, format: .xml, options: 0).write(to: agents.appendingPathComponent("com.test.ownedfile.plist"))
+        let noProgram: [String: Any] = ["Label": "com.test.noprogram", "RunAtLoad": true]
+        try PropertyListSerialization.data(fromPropertyList: noProgram, format: .xml, options: 0).write(to: agents.appendingPathComponent("com.test.noprogram.plist"))
+        let brokenPrefs = home.appendingPathComponent("Library/Preferences", isDirectory: true)
+        try fm.createDirectory(at: brokenPrefs, withIntermediateDirectories: true)
+        try Data("this is not a property list".utf8).write(to: brokenPrefs.appendingPathComponent("com.test.broken.plist"))
+
+        // Confirmed leftovers (two locations) and one uncertain leftover.
+        _ = try file("Library/Caches/com.leftover.app/left.bin", size: 4_000)
+        _ = try preference("Library/Preferences/com.leftover.app.plist")
+        _ = try file("Library/Caches/com.single.app/only.bin", size: 4_000)
+        _ = try preference("Library/Preferences/com.other.app.plist")
+
+        // Fake app bundle with bundle identifier, version and support files.
+        let app = try dir("Applications/TestApp.app/Contents")
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "com.test.app",
+            "CFBundleName": "Test App",
+            "CFBundleDisplayName": "Test App",
+            "CFBundleShortVersionString": "2.1",
+            "CFBundleVersion": "21",
+            "CFBundlePackageType": "APPL"
+        ]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: app.appendingPathComponent("Info.plist"))
+        _ = try file("Applications/TestApp.app/Contents/MacOS/TestApp", size: 20_000)
+        _ = try file("Library/Caches/com.test.app/cache.bin", size: 7_000)
+        _ = try file("Library/Logs/com.test.app/test.log", size: 2_000)
+        _ = try preference("Library/Preferences/com.test.app.plist")
+        _ = try file("Library/Application Support/com.test.app/data.bin", size: 9_000)
+        _ = try dir("Library/Containers/com.test.app/Data")
+        _ = try file("Library/Containers/com.test.app/Data/user.db", size: 5_000)
+        _ = try dir("Library/Group Containers/group.com.test.shared")
+        _ = try file("Library/Group Containers/group.com.test.shared/shared.bin", size: 8_000)
+
+        // Fake Opera profile, extension, history database and download record.
+        let opera = try dir("Library/Application Support/com.operasoftware.Opera/Default")
+        _ = try file("Library/Application Support/com.operasoftware.Opera/Default/Cache/cache.bin", size: 8_000)
+        _ = try file("Library/Application Support/com.operasoftware.Opera/Default/Cookies", size: 1_200)
+        _ = try file("Library/Application Support/com.operasoftware.Opera/Default/Local Storage/leveldb/data.ldb", size: 2_000)
+        let historyDB = opera.appendingPathComponent("History")
+        try fm.createDirectory(at: opera, withIntermediateDirectories: true)
+        for sql in [
+            "CREATE TABLE downloads(id INTEGER PRIMARY KEY, target_path TEXT);",
+            "CREATE TABLE downloads_url_chains(id INTEGER, chain_index INTEGER, url TEXT);",
+            "CREATE TABLE downloads_slices(id INTEGER, offset INTEGER);",
+            "INSERT INTO downloads(id, target_path) VALUES (1, '\(home.appendingPathComponent("Downloads/report.pdf").path)');",
+            "INSERT INTO downloads_url_chains(id, chain_index, url) VALUES (1, 0, 'https://example.test/report.pdf');"
+        ] {
+            let result = Shell.run(FsTool.sqlitePath, [historyDB.path, sql], timeout: 10)
+            if !result.succeeded { throw TestFailure.failed("sqlite setup failed: \(result.stderr)") }
+        }
+        let prefs: [String: Any] = ["extensions": ["settings": ["abcdefghijklmnop": ["state": 1]]]]
+        try JSONSerialization.data(withJSONObject: prefs).write(to: opera.appendingPathComponent("Preferences"))
+        let ext = try dir("Library/Application Support/com.operasoftware.Opera/Default/Extensions/abcdefghijklmnop/1.2.3")
+        let manifest: [String: Any] = ["name": "Test Extension", "version": "1.2.3", "manifest_version": 3]
+        try JSONSerialization.data(withJSONObject: manifest).write(to: ext.appendingPathComponent("manifest.json"))
+
+        // Safari download history (binary plist with one record).
+        _ = try dir("Library/Safari")
+        let safariDownloads: [[String: Any]] = [["URL": "https://example.test/report.pdf", "Path": home.appendingPathComponent("Downloads/report.pdf").path]]
+        try PropertyListSerialization.data(fromPropertyList: safariDownloads, format: .binary, options: 0)
+            .write(to: home.appendingPathComponent("Library/Safari/Downloads.plist"))
+
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: home.path)
+    }
+}
+
+
+final class MockUpdateProtocol: URLProtocol {
+    nonisolated(unsafe) static var payload: Data?
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url, let payload = MockUpdateProtocol.payload else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL)); return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: payload)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+final class AsyncBox<T>: @unchecked Sendable {
+    var value: T?
+}
+
+func runAsync<T>(_ operation: @escaping () async -> T) -> T {
+    let semaphore = DispatchSemaphore(value: 0)
+    let box = AsyncBox<T>()
+    Task {
+        box.value = await operation()
+        semaphore.signal()
+    }
+    while semaphore.wait(timeout: .now() + 0.02) == .timedOut {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    return box.value!
+}

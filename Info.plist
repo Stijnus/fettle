@@ -10,7 +10,7 @@
 		<string>nl</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>Fettle</string>
+	<string>Purr</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconFile</key>
@@ -36,22 +36,22 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Fettle — a local-first Mac care utility.</string>
+	<string>Purr — a local-first Mac care utility.</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Fettle reads folders you choose to find large files and broken aliases.</string>
+	<string>Purr reads folders you choose to find large files and broken aliases.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Fettle reads folders you choose to find large files and broken aliases.</string>
+	<string>Purr reads folders you choose to find large files and broken aliases.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Fettle reads folders you choose to find large files and broken aliases.</string>
+	<string>Purr reads folders you choose to find large files and broken aliases.</string>
 	<key>NSPicturesFolderUsageDescription</key>
-	<string>Fettle checks Pictures for broken aliases and files you choose to review.</string>
+	<string>Purr checks Pictures for broken aliases and files you choose to review.</string>
 	<key>NSMusicFolderUsageDescription</key>
-	<string>Fettle checks Music for broken aliases and files you choose to review.</string>
+	<string>Purr checks Music for broken aliases and files you choose to review.</string>
 	<key>NSMoviesFolderUsageDescription</key>
-	<string>Fettle checks Movies for broken aliases and files you choose to review.</string>
+	<string>Purr checks Movies for broken aliases and files you choose to review.</string>
 	<key>NSAppleMusicUsageDescription</key>
-	<string>Fettle checks the Music folder for broken aliases; it never reads your music library.</string>
+	<string>Purr checks the Music folder for broken aliases; it never reads your music library.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Fettle reads drives you choose so you can review files before cleaning them.</string>
+	<string>Purr reads drives you choose so you can review files before cleaning them.</string>
 </dict>
 </plist>

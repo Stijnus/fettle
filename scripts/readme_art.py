@@ -72,7 +72,7 @@ def shadow_for(size: tuple[int, int], radius: int, blur: int, offset: tuple[int,
 class WindowSpec:
     name: str
     source: str
-    title: str | None = "Fettle"
+    title: str | None = "Purr"
     width: int = 1600
     titlebar: bool = True
     crop_bottom: int | None = None
@@ -84,24 +84,24 @@ class WindowSpec:
 
 WINDOWS: list[WindowSpec] = [
     WindowSpec("overview", "overview.png", None, 1760, crop_bottom=1408),
-    WindowSpec("mac-health", "mac-health.png", "Fettle"),
-    WindowSpec("cpu", "cpu.png", "Fettle"),
-    WindowSpec("memory", "memory.png", "Fettle"),
-    WindowSpec("disk-health", "disk-health.png", "Fettle"),
-    WindowSpec("battery", "battery.png", "Fettle"),
-    WindowSpec("network", "network.png", "Fettle"),
-    WindowSpec("activity", "activity.png", "Fettle"),
-    WindowSpec("disk-cleanup", "disk-cleanup.png", "Fettle"),
-    WindowSpec("maintenance", "maintenance.png", "Fettle"),
-    WindowSpec("uninstaller", "uninstaller.png", "Fettle"),
-    WindowSpec("app-updater", "app-updater.png", "Fettle"),
+    WindowSpec("mac-health", "mac-health.png", "Purr"),
+    WindowSpec("cpu", "cpu.png", "Purr"),
+    WindowSpec("memory", "memory.png", "Purr"),
+    WindowSpec("disk-health", "disk-health.png", "Purr"),
+    WindowSpec("battery", "battery.png", "Purr"),
+    WindowSpec("network", "network.png", "Purr"),
+    WindowSpec("activity", "activity.png", "Purr"),
+    WindowSpec("disk-cleanup", "disk-cleanup.png", "Purr"),
+    WindowSpec("maintenance", "maintenance.png", "Purr"),
+    WindowSpec("uninstaller", "uninstaller.png", "Purr"),
+    WindowSpec("app-updater", "app-updater.png", "Purr"),
     WindowSpec("app-updater-review", "app-updater-review.png", None, 1200, titlebar=False, radius_pt=8, sidebar=False),
-    WindowSpec("extensions", "extensions.png", "Fettle"),
-    WindowSpec("login-items", "login-items.png", "Fettle"),
-    WindowSpec("privacy", "privacy.png", "Fettle"),
-    WindowSpec("sleep-power", "sleep-power.png", "Fettle"),
-    WindowSpec("security", "security.png", "Fettle"),
-    WindowSpec("permanent-delete", "permanent-delete.png", "Fettle"),
+    WindowSpec("extensions", "extensions.png", "Purr"),
+    WindowSpec("login-items", "login-items.png", "Purr"),
+    WindowSpec("privacy", "privacy.png", "Purr"),
+    WindowSpec("sleep-power", "sleep-power.png", "Purr"),
+    WindowSpec("security", "security.png", "Purr"),
+    WindowSpec("permanent-delete", "permanent-delete.png", "Purr"),
     WindowSpec("settings", "settings.png", "Settings", 1200, sidebar=False),
     WindowSpec("menu-bar", "menu-bar.png", None, 520, titlebar=False, menu_popover=True, sidebar=False),
 ]
@@ -258,7 +258,7 @@ def make_logo(icon_path: str, out_dir: str) -> None:
         icon_size = 220
         word = font(150, "Semibold")
         draw = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-        bbox = draw.textbbox((0, 0), "Fettle", font=word)
+        bbox = draw.textbbox((0, 0), "Purr", font=word)
         w = icon_size + round(icon_size * 0.26) + (bbox[2] - bbox[0])
         h = icon_size
         canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -266,7 +266,7 @@ def make_logo(icon_path: str, out_dir: str) -> None:
         d = ImageDraw.Draw(canvas)
         d.text(
             (icon_size + round(icon_size * 0.26), (h - (bbox[3] - bbox[1])) / 2 - bbox[1] - round(icon_size * 0.02)),
-            "Fettle",
+            "Purr",
             font=word,
             fill=word_fill,
         )
@@ -280,7 +280,7 @@ def make_social(icon_path: str, out_dir: str) -> None:
     paste_icon(canvas, icon_path, (84, 152, 168, 168))
 
     d = ImageDraw.Draw(canvas)
-    d.text((286, 150), "Fettle", font=font(136, "Bold"), fill=WHITE + (255,))
+    d.text((286, 150), "Purr", font=font(136, "Bold"), fill=WHITE + (255,))
     d.text((292, 316), "Care for your Mac, calmly.", font=font(46, "Medium"), fill=(184, 236, 225, 255))
     d.text(
         (292, 392),
@@ -301,7 +301,7 @@ def make_hero(icon_path: str, overview_path: str, out_dir: str) -> None:
 
     paste_icon(canvas, icon_path, (120, 132, 148, 148))
     d = ImageDraw.Draw(canvas)
-    d.text((112, 306), "Fettle", font=font(128, "Bold"), fill=WHITE + (255,))
+    d.text((112, 306), "Purr", font=font(128, "Bold"), fill=WHITE + (255,))
     d.text((118, 462), "Care for your Mac, calmly.", font=font(50, "Medium"), fill=(190, 240, 229, 255))
     chips(canvas, ["Local-first", "Read-only scans", "Apple silicon"], (118, 556), 26)
 

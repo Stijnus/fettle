@@ -1,14 +1,14 @@
-# Fettle brand assets
+# Purr brand assets
 
 | File | Use |
 | --- | --- |
 | [`hero.png`](hero.png) | README header banner (2000×760) — wordmark, tagline and a real app window |
-| [`logo.png`](logo.png) | Horizontal lockup for light backgrounds (655×220, transparent) |
-| [`logo-white.png`](logo-white.png) | Horizontal lockup for dark backgrounds (655×220, transparent) |
+| [`logo.png`](logo.png) | Horizontal lockup for light backgrounds (553×220, transparent) |
+| [`logo-white.png`](logo-white.png) | Horizontal lockup for dark backgrounds (553×220, transparent) |
 | [`social-preview.png`](social-preview.png) | GitHub repository social preview / link card (1280×640) |
 
 The app icon lives in the app itself:
-`Fettle/Resources/Assets.xcassets/AppIcon.appiconset/` (drawn by `make icon`).
+`Purr/Resources/Assets.xcassets/AppIcon.appiconset/` (drawn by `make icon`).
 
 ## GitHub social preview
 
@@ -43,6 +43,6 @@ make art
 This captures every screen through the app's hidden `--ui-preview` mode, frames each
 capture as a macOS window, and redraws the banner, lockups and social preview from
 the app icon. Login Items and Maintenance are captured against a disposable sample
-home (`FETTLE_HOME`) so the published screenshots never show a real account's app
+home (`PURR_HOME`) so the published screenshots never show a real account's app
 names or paths; the menu bar's busiest-process name is blurred. It needs a logged-in GUI session and Python 3 with Pillow; your
-Fettle settings are backed up and restored around the run.
+Purr settings are backed up and restored around the run.

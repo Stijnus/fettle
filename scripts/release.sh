@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a release of Fettle: signed app, drag-to-install DMG, zip and checksums.
+# Builds a release of Purr: signed app, drag-to-install DMG, zip and checksums.
 #
 #   make release                       # build into dist/
 #   SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" make release
@@ -10,7 +10,7 @@
 #   - Otherwise the first "Developer ID Application" identity in the keychain is used.
 #   - Otherwise the app is signed ad hoc. That runs on this Mac, but other Macs
 #     will block it until the user right-clicks → Open (or runs
-#     `xattr -dr com.apple.quarantine /Applications/Fettle.app`).
+#     `xattr -dr com.apple.quarantine /Applications/Purr.app`).
 #
 # Notarization (needs a Developer ID identity) — store credentials once with:
 #   xcrun notarytool store-credentials fettle-notary \
@@ -19,8 +19,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-APP_NAME=Fettle
-PROJECT=Fettle.xcodeproj
+APP_NAME=Purr
+PROJECT=Purr.xcodeproj
 DERIVED=.build-release
 DIST=dist
 
@@ -41,10 +41,10 @@ mkdir -p "$STAGE"
 ditto "$DERIVED/Build/Products/Release/$APP_NAME.app" "$STAGE/$APP_NAME.app"
 APP="$STAGE/$APP_NAME.app"
 
-if [[ -n "${FETTLE_FEED_KEY_FILE:-}" ]]; then
-  FEED_KEY=$(swift scripts/update-feed.swift "$FETTLE_FEED_KEY_FILE")
-  /usr/libexec/PlistBuddy -c "Add :FettleFeedPublicKey string $FEED_KEY" "$APP/Contents/Info.plist"
-  /usr/libexec/PlistBuddy -c "Add :FettleFeedURL string https://github.com/Stijnus/fettle/releases/latest/download/feed.json" "$APP/Contents/Info.plist"
+if [[ -n "${PURR_FEED_KEY_FILE:-}" ]]; then
+  FEED_KEY=$(swift scripts/update-feed.swift "$PURR_FEED_KEY_FILE")
+  /usr/libexec/PlistBuddy -c "Add :PurrFeedPublicKey string $FEED_KEY" "$APP/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :PurrFeedURL string https://github.com/Stijnus/fettle/releases/latest/download/feed.json" "$APP/Contents/Info.plist"
 fi
 
 # --- Sign -----------------------------------------------------------------
@@ -110,16 +110,16 @@ rm -rf "$STAGE"
 (cd "$DIST" && shasum -a 256 "$APP_NAME-$VERSION.dmg" "$APP_NAME-$VERSION.zip" > SHA256SUMS.txt)
 
 echo
-if [[ -n "${FETTLE_FEED_KEY_FILE:-}" ]]; then
+if [[ -n "${PURR_FEED_KEY_FILE:-}" ]]; then
   ZIP_HASH=$(awk -v zip="$APP_NAME-$VERSION.zip" '$2 == zip {print $1}' "$DIST/SHA256SUMS.txt")
   [[ ${#ZIP_HASH} == 64 ]]
   FEED_ARGS=(
-    "$FETTLE_FEED_KEY_FILE" "$VERSION" "$BUILD"
+    "$PURR_FEED_KEY_FILE" "$VERSION" "$BUILD"
     "https://github.com/Stijnus/fettle/releases/download/v$VERSION/$APP_NAME-$VERSION.zip"
     "$ZIP_HASH"
   )
-  if [[ -n "${FETTLE_RELEASE_NOTES:-}" ]]; then
-    FEED_ARGS+=("$FETTLE_RELEASE_NOTES")
+  if [[ -n "${PURR_RELEASE_NOTES:-}" ]]; then
+    FEED_ARGS+=("$PURR_RELEASE_NOTES")
   fi
   swift scripts/update-feed.swift "${FEED_ARGS[@]}" > "$DIST/feed.json"
 fi
