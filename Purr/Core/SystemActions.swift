@@ -160,7 +160,7 @@ enum SelfUpdateError: Error, Equatable {
         case .extractionFailed(let reason):
             return L("The update archive could not be unpacked.") + (reason.isEmpty ? "" : " \(reason)")
         case .bundleNotFound:
-            return L("Purr.app was not found inside the downloaded archive.")
+            return L("The app bundle was not found inside the downloaded archive.")
         case .bundleInvalid(let reason):
             return L("The downloaded app bundle failed verification.") + (reason.isEmpty ? "" : " \(reason)")
         case .signatureInvalid(let reason):
@@ -367,10 +367,7 @@ enum SelfUpdater {
         }
         try? fm.removeItem(at: zipURL)
 
-        let extractedApp = extractDir.appendingPathComponent("Purr.app", isDirectory: true)
-        guard FileSafety.existsIncludingSymlink(extractedApp),
-              !FileSafety.isSymbolicLink(extractedApp),
-              FileSafety.isDirectory(extractedApp) else {
+        guard let extractedApp = preferredAppBundle(in: extractDir) else {
             throw SelfUpdateError.bundleNotFound
         }
 
@@ -405,6 +402,32 @@ enum SelfUpdater {
         progress(1.0, L("Ready to install Purr %@", feed.version))
         succeeded = true
         return StagedUpdate(feed: feed, stageRoot: stageRoot, appURL: extractedApp, verifiedSHA256: actualHash)
+    }
+
+    /// Release archives can change the bundle's filename when the app is
+    /// renamed. Pick the top-level app by the name this process is running
+    /// under, falling back to Purr.app and then the only app in the archive.
+    static func preferredAppBundle(
+        in directory: URL,
+        bundleName: String = Bundle.main.bundleURL.lastPathComponent
+    ) -> URL? {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+        let bundles = entries
+            .filter { url in
+                url.pathExtension.lowercased() == "app"
+                    && !FileSafety.isSymbolicLink(url)
+                    && FileSafety.isDirectory(url)
+            }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        return bundles.first { $0.lastPathComponent == bundleName }
+            ?? bundles.first { $0.lastPathComponent == "Purr.app" }
+            ?? bundles.first
     }
 
     /// Launches a detached helper that waits for the current process to quit,
@@ -485,6 +508,60 @@ enum SelfUpdater {
     static func cleanupStage(_ staged: StagedUpdate?) {
         guard let staged else { return }
         try? FileManager.default.removeItem(at: staged.stageRoot)
+    }
+
+    /// Fettle's updater replaced the bundle at its existing path, so an update
+    /// installed by 1.5.x leaves this process running from Fettle.app. Move it
+    /// to its new name once and have a small helper reopen the renamed bundle
+    /// after this process exits. An existing Purr.app is never overwritten.
+    @discardableResult
+    static func renameLegacyBundleIfNeeded(
+        bundleURL: URL = Bundle.main.bundleURL,
+        currentPID: pid_t = getpid()
+    ) -> Bool {
+        guard let destination = legacyBundleRenameDestination(for: bundleURL) else { return false }
+        let source = bundleURL.standardizedFileURL
+        do {
+            try FileManager.default.moveItem(at: source, to: destination)
+        } catch {
+            return false
+        }
+
+        let script = """
+        pid="$1"
+        app="$2"
+        i=0
+        while [ "$pid" -gt 0 ] && /bin/kill -0 "$pid" 2>/dev/null && [ "$i" -lt 150 ]; do
+          /bin/sleep 0.1
+          i=$((i + 1))
+        done
+        /usr/bin/open "$app"
+        """
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script, "purr-bundle-rename", String(currentPID), destination.path]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            // Keep the app usable under its old name if the helper cannot start.
+            try? FileManager.default.moveItem(at: destination, to: source)
+            return false
+        }
+        NSApp.terminate(nil)
+        return true
+    }
+
+    static func legacyBundleRenameDestination(for bundleURL: URL) -> URL? {
+        let source = bundleURL.standardizedFileURL
+        guard source.lastPathComponent == "Fettle.app" else { return nil }
+        guard canInstallInPlace(bundleURL: source).allowed else { return nil }
+        let destination = source.deletingLastPathComponent().appendingPathComponent("Purr.app", isDirectory: true)
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return nil }
+        return destination
     }
 }
 

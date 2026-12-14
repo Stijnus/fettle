@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         AppModel.current?.menuBar.sync()
         AppPreview.installIfRequested()
+        SelfUpdater.renameLegacyBundleIfNeeded()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

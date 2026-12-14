@@ -1462,6 +1462,56 @@ enum SelfTest {
             return "checksum, bundle ID, guard checks and atomic swap verified"
         }
 
+        runner.test("self-updater accepts zip archives left under the Fettle.app name") {
+            let fm = FileManager.default
+            let sandbox = paths.home.appendingPathComponent("legacy-update-test-\(UUID().uuidString)", isDirectory: true)
+            try fm.createDirectory(at: sandbox, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: sandbox) }
+
+            func makeBundle(at appURL: URL, version: String) throws {
+                let macOS = appURL.appendingPathComponent("Contents/MacOS", isDirectory: true)
+                try fm.createDirectory(at: macOS, withIntermediateDirectories: true)
+                let executable = macOS.appendingPathComponent("Purr")
+                try Data("#!/bin/sh\nexit 0\n".utf8).write(to: executable)
+                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+                let info: [String: Any] = [
+                    "CFBundleIdentifier": "com.fettle.app",
+                    "CFBundleExecutable": "Purr",
+                    "CFBundleName": "Purr",
+                    "CFBundleShortVersionString": version,
+                    "CFBundleVersion": "12",
+                    "CFBundlePackageType": "APPL"
+                ]
+                let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                try data.write(to: appURL.appendingPathComponent("Contents/Info.plist"))
+            }
+
+            let root = sandbox.appendingPathComponent("archive", isDirectory: true)
+            let legacyApp = root.appendingPathComponent("Fettle.app", isDirectory: true)
+            try makeBundle(at: legacyApp, version: "1.6.1")
+            let zipURL = sandbox.appendingPathComponent("Purr-1.6.1.zip")
+            let zipped = Shell.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", legacyApp.path, zipURL.path], timeout: 20)
+            try expect(zipped.succeeded, "could not create legacy update zip: \(zipped.combined)")
+            let hash = try SelfUpdater.sha256Hex(of: zipURL)
+            let feed = UpdateFeed(version: "1.6.1", build: "12", url: zipURL.absoluteString, sha256: hash, signature: "sig", notes: "- Rename fix")
+
+            let staged = try awaitSelfUpdaterStage(feed: feed, bundleID: "com.fettle.app")
+            defer { SelfUpdater.cleanupStage(staged) }
+            try expect(staged.appURL.lastPathComponent == "Fettle.app", "legacy bundle name was not accepted")
+            try expect(staged.verifiedSHA256 == hash, "staged hash mismatch for legacy archive")
+
+            let installedDir = sandbox.appendingPathComponent("Applications", isDirectory: true)
+            let installedLegacy = installedDir.appendingPathComponent("Fettle.app", isDirectory: true)
+            try makeBundle(at: installedLegacy, version: "1.6.1")
+            let renamed = SelfUpdater.legacyBundleRenameDestination(for: installedLegacy)
+            try expect(renamed?.lastPathComponent == "Purr.app", "Fettle.app was not scheduled to move to Purr.app")
+            try makeBundle(at: installedDir.appendingPathComponent("Purr.app", isDirectory: true), version: "1.6.1")
+            try expect(SelfUpdater.legacyBundleRenameDestination(for: installedLegacy) == nil, "rename would overwrite an existing Purr.app")
+            try expect(SelfUpdater.legacyBundleRenameDestination(for: installedDir.appendingPathComponent("Purr.app")) == nil, "Purr.app must not be renamed")
+
+            return "an update archive named Fettle.app stages cleanly after the rename to Purr"
+        }
+
         runner.test("rename carries Fettle support data and defaults over to Purr") {
             let fm = FileManager.default
             let root = fm.temporaryDirectory.appendingPathComponent("purr-rename-\(UUID().uuidString)", isDirectory: true)

@@ -137,7 +137,18 @@ fi
 
 # --- Zip + checksums ------------------------------------------------------
 ZIP="$DIST/$APP_NAME-$VERSION.zip"
-ditto -c -k --keepParent "$APP" "$ZIP"
+# Fettle 1.5.x's updater only accepts a top-level Fettle.app, and 1.6.0's
+# only accepts Purr.app. Ship the same signed bundle under both names so
+# either bootstrapper can install this release. Purr 1.6.1 and later find
+# the bundle by identity and rename an installed Fettle.app after updating.
+ZIP_ROOT="$DIST/zip-root"
+rm -rf "$ZIP_ROOT"
+mkdir -p "$ZIP_ROOT"
+ditto "$APP" "$ZIP_ROOT/$APP_NAME.app"
+ditto "$APP" "$ZIP_ROOT/Fettle.app"
+codesign --verify --deep --strict "$ZIP_ROOT/Fettle.app"
+ditto -c -k "$ZIP_ROOT" "$ZIP"
+rm -rf "$ZIP_ROOT"
 rm -rf "$STAGE"
 (cd "$DIST" && shasum -a 256 "$APP_NAME-$VERSION.dmg" "$APP_NAME-$VERSION.zip" > SHA256SUMS.txt)
 

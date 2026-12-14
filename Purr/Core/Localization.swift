@@ -1669,7 +1669,7 @@ enum L10n {
         "The update archive is larger than expected and was stopped for safety.": "Het update-archief is groter dan verwacht en is uit veiligheid gestopt.",
         "The downloaded update did not match its signed SHA-256 checksum and was discarded.": "De gedownloade update kwam niet overeen met de ondertekende SHA-256-controlesom en is verwijderd.",
         "The update archive could not be unpacked.": "Het update-archief kon niet worden uitgepakt.",
-        "Purr.app was not found inside the downloaded archive.": "Purr.app werd niet gevonden in het gedownloade archief.",
+        "The app bundle was not found inside the downloaded archive.": "De app-bundel werd niet gevonden in het gedownloade archief.",
         "The downloaded app bundle failed verification.": "De gedownloade app-bundel is niet geslaagd voor verificatie.",
         "The downloaded app signature could not be verified.": "De codehandtekening van de gedownloade app kon niet worden geverifieerd.",
         "Unexpected bundle identifier.": "Onverwachte bundel-ID.",

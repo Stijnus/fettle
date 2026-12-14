@@ -379,6 +379,12 @@ This builds Release, signs the app, and writes to `dist/`:
 - `Purr-<version>.zip` — the same app as a zip
 - `SHA256SUMS.txt` — checksums for both
 
+The ZIP contains both `Purr.app` and a byte-identical `Fettle.app` copy. Fettle
+1.5.x's updater only accepts the old name, while 1.6.0's only accepts the new one.
+Keep both roots in release archives so users on either side of the rename can
+install the update. Purr 1.6.1 and later locate the bundle by identity and move an
+installed `Fettle.app` to `Purr.app` on first launch after updating.
+
 The version comes from `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in the Xcode
 project. Bump those first.
 
