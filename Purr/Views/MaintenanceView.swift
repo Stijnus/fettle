@@ -33,13 +33,13 @@ struct MaintenanceView: View {
                     .tint(Palette.amber)
                     .disabled(model.isScanning)
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 28)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    Capsule()
                         .fill(model.deepScan ? Palette.amber.opacity(scheme == .dark ? 0.14 : 0.09) : Palette.cardStrong(scheme))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            Capsule()
                                 .strokeBorder(model.deepScan ? Palette.amber.opacity(0.34) : Palette.stroke(scheme), lineWidth: 1)
                         )
                 )
@@ -103,7 +103,7 @@ struct MaintenanceView: View {
                 HStack(spacing: 8) {
                     Spacer()
                     Button { showSkipped = true } label: { Label(L("Skipped") + " \(model.skipped.count)", systemImage: "minus.circle") }
-                        .buttonStyle(.borderless).controlSize(.small)
+                        .buttonStyle(.bordered).controlSize(.small)
                     Button {
                         if allActionableSelected {
                             model.selectedIDs.subtract(actionableIDs)
@@ -188,7 +188,7 @@ struct MaintenanceView: View {
                         row(item)
                     }
                 } header: {
-                    listHeader(L("Findings"), count: actionable.count, size: actionable.reduce(0) { $0 + $1.size }, tint: Palette.accent)
+                    listHeader(L("Findings"), icon: "wrench.and.screwdriver", count: actionable.count, size: actionable.reduce(0) { $0 + $1.size }, tint: Palette.accent)
                 }
             }
             if !deepCandidates.isEmpty {
@@ -197,7 +197,7 @@ struct MaintenanceView: View {
                         row(item)
                     }
                 } header: {
-                    listHeader(L("Deep scan candidates"), count: deepCandidates.count, size: deepCandidates.reduce(0) { $0 + $1.size }, tint: Palette.amber)
+                    listHeader(L("Deep scan candidates"), icon: "doc.text.magnifyingglass", count: deepCandidates.count, size: deepCandidates.reduce(0) { $0 + $1.size }, tint: Palette.amber)
                 } footer: {
                     Text(L("Deep scan candidates are never selected automatically. Review each path before moving it to the Trash."))
                         .font(.system(size: 10)).foregroundStyle(.secondary)
@@ -209,7 +209,7 @@ struct MaintenanceView: View {
                         row(item)
                     }
                 } header: {
-                    listHeader(L("Informational"), count: informational.count, size: informational.reduce(0) { $0 + $1.size }, tint: .secondary)
+                    listHeader(L("Informational"), icon: "info.circle", count: informational.count, size: informational.reduce(0) { $0 + $1.size }, tint: .secondary)
                 } footer: {
                     Text(model.deepScan
                          ? L("Shared helpers and unmounted links stay informational so Purr never removes active infrastructure.")
@@ -239,19 +239,11 @@ struct MaintenanceView: View {
         )
         .tag(item.id)
         .selectionDisabled(item.isInformational)
-        .contextMenu {
-            Button(L("Reveal in Finder")) { FileSafety.revealInFinder(item.url) }
-            Button(L("Copy Path")) { FileSafety.copyPath(item.path) }
-            Button(L("Show Details")) { detailItem = item }
-            if !item.isInformational {
-                Divider()
-                Button(L("Add to Ignore List")) { app.ignore(item) }
-            }
-        }
     }
 
-    private func listHeader(_ title: String, count: Int, size: Int64, tint: Color) -> some View {
+    private func listHeader(_ title: String, icon: String, count: Int, size: Int64, tint: Color) -> some View {
         HStack(spacing: 8) {
+            IconTile(symbol: icon, tint: tint, size: 24)
             Text(title).font(.system(size: 12, weight: .semibold))
             Text("\(count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                 .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Color.primary.opacity(0.06)))
@@ -259,5 +251,6 @@ struct MaintenanceView: View {
             Text(Fmt.bytes(size)).font(.system(size: 10.5, weight: .semibold).monospacedDigit()).foregroundStyle(.secondary)
         }
         .textCase(nil)
+        .padding(.vertical, 4)
     }
 }

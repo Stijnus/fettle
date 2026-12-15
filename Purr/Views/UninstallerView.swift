@@ -255,27 +255,30 @@ struct AppRow: View {
                     .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                 Text(record.source).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 8)
+            HStack(spacing: 4) {
+                if record.isRunning {
+                    Button(L("Quit"), action: onQuit).buttonStyle(.bordered).controlSize(.small)
+                }
+                if record.vendorUninstaller != nil {
+                    Button(L("Open"), action: onVendor).buttonStyle(.bordered).controlSize(.small)
+                }
+            }
             if !record.associations.isEmpty {
                 Text(Fmt.associatedFiles(record.associations.count))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Palette.link(scheme))
+                    .frame(minWidth: 108, alignment: .trailing)
             }
             Text(Fmt.bytes(record.size))
                 .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(minWidth: 64, alignment: .trailing)
-            HStack(spacing: 4) {
-                if record.isRunning {
-                    Button(L("Quit"), action: onQuit).buttonStyle(.bordered).controlSize(.mini)
-                }
-                if record.vendorUninstaller != nil {
-                    Button(L("Open"), action: onVendor).buttonStyle(.bordered).controlSize(.mini)
-                }
-                if record.fingerprint != nil {
-                    ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
-                        .opacity(hovering ? 1 : 0.55)
-                }
+                .frame(width: 72, alignment: .trailing)
+            if record.fingerprint != nil {
+                ActionIconButton(symbol: "info.circle", help: L("Show Details"), size: 12, action: onInfo)
+                    .opacity(hovering ? 1 : 0.55)
+            } else {
+                Color.clear.frame(width: 24, height: 24)
             }
         }
         .padding(.horizontal, 6)
@@ -307,7 +310,7 @@ struct UninstallerReviewSheet: View {
                     Text(L("Select the app and the associated items you want to remove.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(L("Close"), action: onClose).buttonStyle(.borderless)
+                Button(L("Close"), action: onClose).buttonStyle(.bordered).controlSize(.regular)
             }
             .padding(20)
             Divider()
@@ -328,17 +331,19 @@ struct UninstallerReviewSheet: View {
                 .padding(20)
             }
             Divider()
-            HStack {
+            HStack(spacing: 8) {
                 Button(L("Select All")) {
                     model.reviewAppIDs = Set(model.reviewApps.map { $0.id })
                     model.selectAllAssociations(includeData: false)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
                 Button(L("Deselect All")) {
                     model.reviewAppIDs.removeAll()
                     model.reviewAssociationIDs.removeAll()
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
                 Spacer()
                 Text("\(model.reviewAppIDs.count) " + L("Apps") + " · " + Fmt.associatedFiles(model.reviewAssociationIDs.count))
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
@@ -480,7 +485,7 @@ struct LeftoversSheet: View {
                 .controlSize(.small)
                 .disabled(model.isScanningLeftovers)
                 .help(L("Include single-location leftovers and matching app-name folders for manual review."))
-                Button(L("Close")) { dismiss() }.buttonStyle(.borderless)
+                Button(L("Close")) { dismiss() }.buttonStyle(.bordered).controlSize(.regular)
             }
             .padding(20)
             Divider()
@@ -528,7 +533,8 @@ struct LeftoversSheet: View {
             HStack {
                 if model.leftoverReport != nil {
                     Button(L("Scan Again")) { model.startLeftoverScan() }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
                 }
                 Spacer()
                 Button(L("Move to Trash…")) {

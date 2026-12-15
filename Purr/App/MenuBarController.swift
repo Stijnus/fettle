@@ -55,6 +55,10 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     var isInstalled: Bool { statusItem != nil }
 
+    private var popoverHeight: CGFloat {
+        (app?.health.activeAlerts.isEmpty ?? true) ? 548 : 644
+    }
+
     func sync() {
         guard let app else { return }
         if app.settings.menuBarEnabled {
@@ -83,7 +87,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
-        popover.contentSize = NSSize(width: 368, height: 576)
+        popover.contentSize = NSSize(width: 368, height: popoverHeight)
         self.popover = popover
     }
 
@@ -128,6 +132,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         item.button?.image?.isTemplate = true
         item.button?.toolTip = L("Purr Mac health")
         item.button?.setAccessibilityLabel(L("Purr Mac health"))
+        popover?.contentSize = NSSize(width: 368, height: popoverHeight)
     }
 
     @objc private func togglePopover() {
@@ -135,6 +140,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            popover.contentSize = NSSize(width: 368, height: popoverHeight)
             if popover.contentViewController == nil {
                 popover.contentViewController = makePopoverContentController()
             }
@@ -153,6 +159,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     func showPopover() {
         guard let button = statusItem?.button, let popover else { return }
         if !popover.isShown {
+            popover.contentSize = NSSize(width: 368, height: popoverHeight)
             if popover.contentViewController == nil {
                 popover.contentViewController = makePopoverContentController()
             }

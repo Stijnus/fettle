@@ -7,12 +7,14 @@ struct MenuBarPopoverView: View {
     var actions: MenuBarActions
     @Environment(\.colorScheme) private var scheme
 
+    private var popoverHeight: CGFloat { health.activeAlerts.isEmpty ? 548 : 644 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider().opacity(0.5)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     liveGrid
                     if !health.activeAlerts.isEmpty {
                         alertSection
@@ -24,13 +26,13 @@ struct MenuBarPopoverView: View {
                         Text(message).font(.system(size: 9.5)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    }
-                    .padding(12)
                 }
-                Divider().opacity(0.5)
-                footer
+                .padding(10)
             }
-            .frame(width: 368, height: 576)
+            Divider().opacity(0.5)
+            footer
+        }
+        .frame(width: 368, height: popoverHeight)
         .background(Palette.background(scheme))
         .preferredColorScheme(app.settings.appearance.colorScheme)
     }
@@ -52,7 +54,7 @@ struct MenuBarPopoverView: View {
     }
 
     private var liveGrid: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 7) {
             HStack(spacing: 8) {
                 miniMetric(
                     icon: "cpu",
@@ -93,7 +95,7 @@ struct MenuBarPopoverView: View {
                 }
             }
         }
-        .card(padding: 11, radius: 13)
+        .card(padding: 10, radius: 12)
     }
 
     private func miniMetric(icon: String, label: String, value: String, tint: Color) -> some View {
@@ -142,14 +144,14 @@ struct MenuBarPopoverView: View {
     }
 
     private var statusCard: some View {
-        VStack(spacing: 7) {
+        VStack(spacing: 6) {
             statusRow(icon: "battery.75", label: L("Battery"), value: batteryText, tint: Palette.green)
             Divider().opacity(0.3)
             statusRow(icon: "internaldrive", label: L("Drive"), value: driveText, tint: driveColor)
             Divider().opacity(0.3)
             statusRow(icon: "cpu", label: L("Busiest process"), value: busiestText, tint: Palette.blue)
         }
-        .card(padding: 11, radius: 13)
+        .card(padding: 10, radius: 12)
     }
 
     private func statusRow(icon: String, label: String, value: String, tint: Color) -> some View {
@@ -184,7 +186,7 @@ struct MenuBarPopoverView: View {
     private var quickActions: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(L("Quick actions")).font(.system(size: 10, weight: .semibold)).tracking(0.4).textCase(.uppercase).foregroundStyle(.secondary)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)], spacing: 7) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)], spacing: 6) {
                 MenuBarQuickButton(icon: "sparkle.magnifyingglass", tint: Palette.accent, title: L("Scan"), action: actions.scan)
                 MenuBarQuickButton(icon: "speedometer", tint: Palette.green, title: L("Speed Up & Optimize"), action: actions.optimize)
                 MenuBarQuickButton(icon: "xmark.app", tint: Palette.violet, title: L("Quit Selected Apps"), action: actions.freeMemory)
@@ -194,7 +196,7 @@ struct MenuBarPopoverView: View {
     }
 
     private var toggles: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 7) {
             Toggle(isOn: Binding(get: { app.settings.backgroundMode }, set: { app.setBackgroundMode($0) })) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L("Keep running in the menu bar")).font(.system(size: 11, weight: .medium))
@@ -219,7 +221,7 @@ struct MenuBarPopoverView: View {
             .tint(Palette.accent)
             .frame(maxWidth: .infinity)
         }
-        .card(padding: 11, radius: 13)
+        .card(padding: 10, radius: 12)
     }
 
     private var footer: some View {
@@ -280,7 +282,7 @@ private struct MenuBarQuickButton: View {
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
-            .frame(height: 48)
+            .frame(height: 44)
             .background(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(hovering ? Palette.cardHover(scheme) : Palette.card(scheme))

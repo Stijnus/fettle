@@ -154,7 +154,6 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .fixedSize()
-                        .frame(width: 180, alignment: .trailing)
                     }
                     Divider().opacity(0.45)
                     HStack {
@@ -168,7 +167,6 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .fixedSize()
-                        .frame(width: 180, alignment: .trailing)
                     }
                     Divider().opacity(0.45)
                     HStack {
@@ -182,7 +180,6 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .fixedSize()
-                        .frame(width: 180, alignment: .trailing)
                     }
                 }
             }
@@ -204,7 +201,6 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .fixedSize()
-                        .frame(width: 180, alignment: .trailing)
                     }
                     Divider().opacity(0.45)
                     settingsToggle(
@@ -374,7 +370,6 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .fixedSize()
-                        .frame(width: 180, alignment: .trailing)
                         .onChange(of: settings.reminderIntervalDays) { _, _ in reschedule() }
                     }
                     Divider().opacity(0.45)
@@ -394,7 +389,6 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .fixedSize()
-                        .frame(width: 180, alignment: .trailing)
                     }
                     Divider().opacity(0.45)
                     settingsToggle(
@@ -414,7 +408,6 @@ struct SettingsView: View {
                             }
                             .labelsHidden()
                             .fixedSize()
-                            .frame(width: 210, alignment: .trailing)
                         }
                     }
                 }
@@ -463,7 +456,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(L("Allow Notifications…")).font(.system(size: 12, weight: .semibold))
+                            Text(L("Notifications")).font(.system(size: 12, weight: .semibold))
                             Text(settings.notificationsEnabled ? L("Notifications are on.") : L("Notifications are off until you allow them."))
                                 .font(.system(size: 10.5)).foregroundStyle(.secondary)
                         }
@@ -486,7 +479,7 @@ struct SettingsView: View {
                         subtitle: nil,
                         isOn: $settings.soundEnabled
                     )
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(L("Sound")).font(.system(size: 11.5))
                         Spacer()
                         Picker("", selection: $settings.soundName) {
@@ -495,7 +488,7 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 140)
+                        .fixedSize()
                         ActionIconButton(symbol: "play.circle", help: L("Sound"), tint: Palette.accent, size: 14) {
                             SoundPlayer.playSuccess(enabled: true, name: settings.soundName)
                         }

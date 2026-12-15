@@ -99,7 +99,7 @@ struct SecurityView: View {
     private func checksCard(_ snapshot: SecuritySnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: L("Built-in protections"), subtitle: L("Read from macOS. Change them in System Settings."))
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(snapshot.checks) { check in
                     checkRow(check)
                 }
@@ -115,8 +115,10 @@ struct SecurityView: View {
                 .foregroundStyle(tint(check.status))
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(check.title).font(.system(size: 12, weight: .semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(check.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .layoutPriority(1)
                     Spacer(minLength: 6)
                     Text(check.value)
                         .font(.system(size: 11, weight: .semibold))
@@ -128,25 +130,16 @@ struct SecurityView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
                 if let route = check.route {
-                    Button {
+                    InlineNavLink(title: route.title, external: true) {
                         model.open(route)
-                    } label: {
-                        HStack(spacing: 3.5) {
-                            Text(route.title)
-                            Image(systemName: "arrow.up.forward")
-                                .font(.system(size: 8.5, weight: .bold))
-                        }
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(Palette.link(scheme))
                     }
-                    .buttonStyle(.plain)
-                    .padding(.top, 2)
                 }
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(tint(check.status).opacity(check.status == .attention ? 0.09 : 0.045)))
         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(tint(check.status).opacity(check.status == .attention ? 0.28 : 0.10), lineWidth: 1))
     }

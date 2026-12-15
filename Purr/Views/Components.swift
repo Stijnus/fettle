@@ -334,6 +334,37 @@ struct SectionNavButton: View {
     }
 }
 
+/// Compact inline navigation link for diagnostic check cards with subtle hover pill highlight.
+struct InlineNavLink: View {
+    var title: String
+    var external: Bool = true
+    var action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3.5) {
+                Text(title)
+                Image(systemName: external ? "arrow.up.forward" : "chevron.right")
+                    .font(.system(size: 8.5, weight: .bold))
+            }
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(Palette.link(scheme))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2.5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(hovering ? Palette.accent.opacity(scheme == .dark ? 0.16 : 0.10) : Color.clear)
+            )
+            .padding(.leading, -6)
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
 /// Bordered ellipsis menu button matching the height and polish of `.controlSize(.large)` header buttons.
 struct HeaderMoreMenu<MenuContent: View>: View {
     var helpText: String = L("More options")
@@ -632,10 +663,11 @@ struct SummaryCard<Middle: View>: View {
     }
 
     private func factColumn(_ column: [SummaryFact]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let hasChevron = column.contains { $0.action != nil }
+        return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(column.enumerated()), id: \.element.id) { index, fact in
                 if index > 0 { Divider().opacity(0.35).padding(.horizontal, 6) }
-                SummaryFactRow(fact: fact)
+                SummaryFactRow(fact: fact, reserveChevronSpace: hasChevron)
             }
         }
         .frame(minWidth: 185, idealWidth: 230, maxWidth: 250)
@@ -799,7 +831,7 @@ struct CheckCircle: View {
                 .fill(selected ? Palette.accent : Color.clear)
                 .overlay(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .strokeBorder(selected ? Palette.accent : Color.primary.opacity(enabled ? 0.24 : 0.10), lineWidth: 1.4)
+                        .strokeBorder(selected ? Palette.accent : Color.primary.opacity(enabled ? 0.24 : 0.18), lineWidth: 1.4)
                 )
             if selected {
                 Image(systemName: "checkmark")
@@ -808,7 +840,7 @@ struct CheckCircle: View {
             }
         }
         .frame(width: 16, height: 16)
-        .opacity(enabled ? 1 : 0.5)
+        .opacity(enabled ? 1 : 0.55)
     }
 }
 

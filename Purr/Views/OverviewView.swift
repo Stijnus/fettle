@@ -475,6 +475,7 @@ struct ModuleStatusCard: View {
     @State private var hovering = false
 
     private var tint: Color { module.tint }
+    private var isAttentionModule: Bool { [.health, .optimize, .security].contains(module) }
 
     var body: some View {
         Button(action: action) {
@@ -494,9 +495,15 @@ struct ModuleStatusCard: View {
                     }
                 }
                 Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 6) {
                     if summary.itemCount > 0 {
-                        Text("\(summary.itemCount)").font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(tint)
+                        let badgeTint = isAttentionModule ? Palette.amber : tint
+                        Text("\(summary.itemCount)")
+                            .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(badgeTint)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(badgeTint.opacity(scheme == .dark ? 0.18 : 0.12)))
                     }
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .bold))

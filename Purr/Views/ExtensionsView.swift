@@ -16,11 +16,22 @@ struct ExtensionsView: View {
         }
     }
 
-    private var grouped: [(kind: ExtensionRecord.Kind, records: [ExtensionRecord])] {
-        let order: [ExtensionRecord.Kind] = [.system, .safari, .chromium, .firefox]
-        return order.compactMap { kind in
-            let records = visible.filter { $0.kind == kind }
-            return records.isEmpty ? nil : (kind, records)
+    private enum ExtensionSection: String, CaseIterable {
+        case system, safari, browser
+
+        func matches(_ kind: ExtensionRecord.Kind) -> Bool {
+            switch self {
+            case .system: return kind == .system
+            case .safari: return kind == .safari
+            case .browser: return kind == .chromium || kind == .firefox
+            }
+        }
+    }
+
+    private var grouped: [(section: ExtensionSection, records: [ExtensionRecord])] {
+        ExtensionSection.allCases.compactMap { section in
+            let records = visible.filter { section.matches($0.kind) }
+            return records.isEmpty ? nil : (section, records)
         }
     }
 
@@ -79,12 +90,12 @@ struct ExtensionsView: View {
                                 SummaryFact(icon: "person.crop.rectangle.stack", label: L("Profiles"), value: "\(model.profiles.count)", tint: Palette.amber)
                             ]
                         )
-                        ForEach(grouped, id: \.kind) { group in
+                        ForEach(grouped, id: \.section) { group in
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(alignment: .bottom) {
-                                    SectionTitle(title: sectionTitle(group.kind), subtitle: sectionSubtitle(group.kind))
+                                    SectionTitle(title: sectionTitle(group.section), subtitle: sectionSubtitle(group.section))
                                     Spacer()
-                                    if group.kind == .system, let first = group.records.first {
+                                    if group.section == .system, let first = group.records.first {
                                         Button(L("Open Login Items & Extensions")) { refreshOnReturn = true; model.open(first) }
                                             .buttonStyle(.bordered)
                                             .controlSize(.small)
@@ -132,21 +143,19 @@ struct ExtensionsView: View {
         }
     }
 
-    private func sectionTitle(_ kind: ExtensionRecord.Kind) -> String {
-        switch kind {
+    private func sectionTitle(_ section: ExtensionSection) -> String {
+        switch section {
         case .system: return L("System extensions")
         case .safari: return L("Safari extensions")
-        case .chromium: return L("Browser add-ons")
-        case .firefox: return L("Browser add-ons")
+        case .browser: return L("Browser add-ons")
         }
     }
 
-    private func sectionSubtitle(_ kind: ExtensionRecord.Kind) -> String {
-        switch kind {
+    private func sectionSubtitle(_ section: ExtensionSection) -> String {
+        switch section {
         case .system: return L("macOS manages this extension. Purr opens the matching settings pane.")
         case .safari: return L("System-managed")
-        case .chromium: return L("This browser add-on is managed by its browser. Purr opens the browser's extension page.")
-        case .firefox: return L("This browser add-on is managed by its browser. Purr opens the browser's extension page.")
+        case .browser: return L("This browser add-on is managed by its browser. Purr opens the browser's extension page.")
         }
     }
 }

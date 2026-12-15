@@ -98,10 +98,12 @@ struct PrivacyView: View {
                     } label: {
                         Label(model.categoryFilter?.title ?? L("All categories"), systemImage: "line.3.horizontal.decrease.circle")
                     }
-                    .menuStyle(.borderlessButton)
+                    .menuStyle(.button)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                     .fixedSize()
                     Button { showSkipped = true } label: { Label(L("Skipped") + " \(model.skipped.count)", systemImage: "minus.circle") }
-                        .buttonStyle(.borderless).controlSize(.small)
+                        .buttonStyle(.bordered).controlSize(.small)
                     Spacer()
                     let selectableVisibleIDs = Set(visible.filter { model.isSelectable($0) }.map(\.id))
                     let allVisibleSelected = !selectableVisibleIDs.isEmpty && selectableVisibleIDs.isSubset(of: model.selectedIDs)
@@ -215,7 +217,7 @@ struct PrivacyView: View {
                                 model.quitBrowser(profile.browser)
                             }
                             .buttonStyle(.bordered)
-                            .controlSize(.mini)
+                            .controlSize(.small)
                             .help(L("Quit %@", profile.browser.displayName))
                         }
                         ActionIconButton(symbol: "key", help: L("Open Password Settings"), size: 11) {
@@ -291,14 +293,18 @@ struct PrivacyView: View {
                         }
                     }
                 } header: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "globe").font(.system(size: 10)).foregroundStyle(Palette.accent)
-                        Text(location.0).font(.system(size: 11.5, weight: .semibold))
-                        Text("\(location.1.count)").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        IconTile(symbol: "globe", tint: Palette.accent, size: 24)
+                        Text(location.0).font(.system(size: 12, weight: .semibold))
+                        Text("\(location.1.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Color.primary.opacity(0.06)))
                         Spacer()
-                        Text(Fmt.bytes(location.1.reduce(0) { $0 + $1.size })).font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary)
+                        Text(Fmt.bytes(location.1.reduce(0) { $0 + $1.size }))
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
                     .textCase(nil)
+                    .padding(.vertical, 4)
                 }
             }
         }

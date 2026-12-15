@@ -147,7 +147,7 @@ struct PowerView: View {
     private func filesCard(_ snapshot: PowerSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: L("Sleep and recovery files"), subtitle: L("These files support safe sleep. They are outside cleanup and cannot be removed here."))
-            HStack(spacing: 24) {
+            HStack(alignment: .top, spacing: 32) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Hibernation file")).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
                     Text(snapshot.hibernationFile ?? "—").font(.system(size: 10.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)

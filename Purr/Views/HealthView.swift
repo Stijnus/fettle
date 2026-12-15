@@ -226,12 +226,14 @@ struct HealthView: View {
                 }
                 HStack(alignment: .top, spacing: 14) {
                     liveTrendCard(snapshot)
+                        .frame(maxHeight: .infinity, alignment: .top)
                     VStack(spacing: 14) {
                         batterySummaryCard(snapshot.battery)
                         driveSummaryCard(snapshot)
                     }
                     .frame(width: 292)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .top, spacing: 14) {
                     processPreview(title: L("Busiest processes"), processes: snapshot.topCPU, isMemory: false)
                     processPreview(title: L("Largest memory users"), processes: snapshot.topMemory, isMemory: true)
@@ -256,27 +258,13 @@ struct HealthView: View {
             HStack {
                 SectionTitle(title: L("Needs attention"), subtitle: L("These are live readings, not cleanup results."))
                 Spacer()
-                Text("\(model.activeAlerts.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.coral)
+                Pill(text: "\(model.activeAlerts.count)", tint: Palette.coral)
             }
             let topAlerts = Array(model.activeAlerts.prefix(4))
             ForEach(Array(topAlerts.enumerated()), id: \.element.id) { index, alert in
-                Button {
+                HealthAlertRow(alert: alert, tint: color(for: alert.severity)) {
                     model.page = alert.kind.page
-                } label: {
-                    HStack(alignment: .top, spacing: 9) {
-                        IconTile(symbol: alert.kind.symbol, tint: color(for: alert.severity), size: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(alert.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary)
-                            Text(alert.detail).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                        Spacer()
-                        Text(alert.severity.title).font(.system(size: 10, weight: .semibold)).foregroundStyle(color(for: alert.severity))
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .padding(.vertical, 4)
                 if index < topAlerts.count - 1 {
                     Divider().opacity(0.3)
                 }
@@ -311,6 +299,7 @@ struct HealthView: View {
                     Sparkline(points: model.liveSamples.map { TrendPoint(date: $0.date, value: $0.memoryTotalBytes > 0 ? Double($0.memoryUsedBytes) / Double($0.memoryTotalBytes) * 100 : 0) }, tint: Palette.violet, domain: 0...100)
                         .frame(height: 32)
                 }
+                Spacer(minLength: 4)
                 Text(L("Readings are estimates from macOS counters.")).font(.system(size: 9)).foregroundStyle(.tertiary)
             } else {
                 Text(L("Collecting readings…"))
@@ -318,6 +307,7 @@ struct HealthView: View {
                     .frame(maxWidth: .infinity, minHeight: 100)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card(padding: 16, radius: 16)
     }
 
@@ -326,20 +316,23 @@ struct HealthView: View {
             HStack {
                 SectionTitle(title: L("Battery"), subtitle: nil)
                 Spacer()
-                SectionNavButton(title: L("Battery")) {
+                SectionNavButton(title: L("Details")) {
                     withAnimation(.easeOut(duration: 0.14)) { model.page = .battery }
                 }
-                Image(systemName: battery.isPluggedIn ? "powerplug.fill" : "battery.75")
-                    .foregroundStyle(battery.isPluggedIn ? Palette.green : Palette.amber)
             }
             if battery.isPresent {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(battery.percent.map { "\($0)" } ?? "—").font(.system(size: 27, weight: .bold, design: .rounded)).monospacedDigit()
-                    Text("%").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(battery.percent.map { "\($0)%" } ?? "—")
+                        .font(.system(size: 27, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                     Spacer()
-                    Text(battery.isCharging ? L("Charging") : (battery.isPluggedIn ? L("Plugged in") : L("On battery")))
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(battery.isPluggedIn ? Palette.green : Palette.amber)
+                    HStack(spacing: 4) {
+                        Image(systemName: battery.isPluggedIn ? "powerplug.fill" : "battery.75")
+                            .font(.system(size: 11))
+                        Text(battery.isCharging ? L("Charging") : (battery.isPluggedIn ? L("Plugged in") : L("On battery")))
+                    }
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(battery.isPluggedIn ? Palette.green : Palette.amber)
                 }
                 Text(battery.timeRemainingText).font(.system(size: 11)).foregroundStyle(.secondary)
                 HStack {
@@ -364,7 +357,7 @@ struct HealthView: View {
             HStack {
                 SectionTitle(title: L("Drives"), subtitle: nil)
                 Spacer()
-                SectionNavButton(title: L("Disk")) {
+                SectionNavButton(title: L("Details")) {
                     withAnimation(.easeOut(duration: 0.14)) { model.page = .disk }
                 }
             }
@@ -418,11 +411,15 @@ struct HealthView: View {
                                 Button(L("Quit")) { model.requestQuit(process, force: false) }
                                 Button(L("Force Quit"), role: .destructive) { model.requestQuit(process, force: true) }
                             } label: {
-                                Image(systemName: "ellipsis.circle").font(.system(size: 11))
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
                             }
                             .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
                             .frame(width: 20)
+                        } else {
+                            Color.clear.frame(width: 20, height: 1)
                         }
                     }
                     .padding(.vertical, 3)
@@ -474,9 +471,12 @@ struct HealthView: View {
                     ChartCard(title: L("CPU over the last few minutes"), subtitle: L("Live readings, not estimates from another app."), samples: model.liveSamples, metric: .cpu, tint: Palette.blue, height: 170)
                     HStack(alignment: .top, spacing: 14) {
                         coresCard(snapshot.cpu)
+                            .frame(maxHeight: .infinity, alignment: .top)
                         loadCard(snapshot.cpu)
                             .frame(width: 270)
+                            .frame(maxHeight: .infinity, alignment: .top)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     processSection(title: L("Busiest processes"), processes: snapshot.topCPU, isMemory: false)
                     responsivenessCard(snapshot)
                     notesCard(snapshot.notes)
@@ -514,6 +514,7 @@ struct HealthView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card(padding: 14, radius: 14)
     }
 
@@ -526,7 +527,9 @@ struct HealthView: View {
             Divider()
             Text(L("A load above the number of cores means work is waiting. A short spike is normal."))
                 .font(.system(size: 9.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card(padding: 14, radius: 14)
     }
 
@@ -765,16 +768,19 @@ struct HealthView: View {
     }
 
     private var volumeHeader: some View {
-        HStack(spacing: 8) {
-            Text(L("Volume")).frame(maxWidth: .infinity, alignment: .leading)
-            Text(L("Format")).frame(width: 104, alignment: .leading)
-            Text(L("Free")).frame(width: 72, alignment: .trailing)
-            Text(L("Total")).frame(width: 72, alignment: .trailing)
-            Text("").frame(width: 52)
-            Text("").frame(width: 24)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(L("Volume")).frame(maxWidth: .infinity, alignment: .leading)
+                Text(L("Format")).frame(width: 104, alignment: .leading)
+                Text(L("Free")).frame(width: 72, alignment: .trailing)
+                Text(L("Total")).frame(width: 72, alignment: .trailing)
+                Text("").frame(width: 52)
+                Text("").frame(width: 24)
+            }
+            .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            .padding(.bottom, 5)
+            Divider()
         }
-        .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-        .padding(.bottom, 2)
     }
 
     private func drivesCard(_ snapshot: HealthSnapshot) -> some View {
@@ -793,10 +799,7 @@ struct HealthView: View {
                                     .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
-                            HStack(spacing: 5) {
-                                Circle().fill(color(for: drive.severity)).frame(width: 6, height: 6)
-                                Text(drive.smartLabel).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(color(for: drive.severity))
-                            }
+                            Pill(text: drive.smartLabel, tint: color(for: drive.severity))
                         }
                         HStack(spacing: 16) {
                             if let used = drive.percentageUsed { tinyStat(L("Wear"), "\(used)%") }
@@ -944,6 +947,8 @@ struct HealthView: View {
                     Text(L("Now")).frame(width: 118, alignment: .trailing)
                 }
                 .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                .padding(.bottom, 3)
+                Divider()
                 ForEach(Array(snapshot.network.interfaces.enumerated()), id: \.element.id) { index, interface in
                     HStack(spacing: 8) {
                         HStack(spacing: 7) {
@@ -997,7 +1002,7 @@ struct HealthView: View {
                 .labelsHidden()
                 .frame(width: 110)
                 Button(L("Clear")) { showClearActivity = true }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.bordered)
                     .disabled(model.activity.samples.isEmpty)
             }
             let samples = model.activity.samples(since: activityRange.start)
@@ -1011,8 +1016,7 @@ struct HealthView: View {
                         .font(.system(size: 10)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(26)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Palette.card(scheme)))
+                .card(padding: 26, radius: 14)
             }
             if !model.activity.samples.isEmpty {
                 VStack(alignment: .leading, spacing: 7) {
@@ -1027,6 +1031,8 @@ struct HealthView: View {
                         Text(L("Pressure")).frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                    .padding(.bottom, 3)
+                    Divider()
                     let latestSamples = model.activity.latest(120)
                     ForEach(Array(latestSamples.enumerated()), id: \.element.id) { index, sample in
                         HStack(spacing: 8) {
@@ -1085,6 +1091,38 @@ struct HealthView: View {
 }
 
 // MARK: - Shared health components
+
+private struct HealthAlertRow: View {
+    var alert: HealthAlert
+    var tint: Color
+    var action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 9) {
+                IconTile(symbol: alert.kind.symbol, tint: tint, size: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(alert.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary)
+                    Text(alert.detail).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+                Text(alert.severity.title).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(hovering ? tint : Color.secondary.opacity(0.5))
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(hovering ? Color.primary.opacity(scheme == .dark ? 0.045 : 0.03) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
 
 private struct HealthPageTabButton: View {
     var page: HealthPage

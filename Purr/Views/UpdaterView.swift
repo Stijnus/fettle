@@ -208,6 +208,7 @@ struct UpdaterView: View {
                             UpdaterRow(
                                 record: record,
                                 selected: model.selectedIDs.contains(record.id),
+                                showsCheckbox: true,
                                 onToggle: { model.toggle(record) },
                                 onOpen: { model.openSingle(record) },
                                 onInfo: { detail = record },
@@ -374,6 +375,7 @@ struct UpdaterView: View {
 struct UpdaterRow: View {
     var record: AppUpdateRecord
     var selected: Bool
+    var showsCheckbox: Bool = false
     var onToggle: () -> Void
     var onOpen: () -> Void
     var onInfo: () -> Void
@@ -396,13 +398,15 @@ struct UpdaterRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if record.status == .available {
-                Button(action: onToggle) {
-                    CheckCircle(selected: selected)
+            if showsCheckbox {
+                if record.status == .available {
+                    Button(action: onToggle) {
+                        CheckCircle(selected: selected)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Color.clear.frame(width: 16, height: 16)
                 }
-                .buttonStyle(.plain)
-            } else {
-                Color.clear.frame(width: 16, height: 16)
             }
             Image(nsImage: NSWorkspace.shared.icon(forFile: record.bundleURL.path))
                 .resizable().frame(width: 32, height: 32)
@@ -506,7 +510,7 @@ struct UpdaterReviewSheet: View {
                         .font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(L("Close"), action: onClose).buttonStyle(.borderless)
+                Button(L("Close"), action: onClose).buttonStyle(.bordered)
             }
             .padding(20)
             Divider()
@@ -525,11 +529,11 @@ struct UpdaterReviewSheet: View {
                 .padding(20)
             }
             Divider()
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button(L("Select All")) { model.reviewIDs = Set(model.reviewRecords.map { $0.id }) }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.bordered)
                 Button(L("Deselect All")) { model.reviewIDs.removeAll() }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.bordered)
                 Spacer()
                 Text(L("%d selected", chosen.count)).font(.system(size: 10.5)).foregroundStyle(.secondary)
                 Button(L("Open Update Pages")) {
@@ -598,7 +602,7 @@ struct UpdaterReviewSheet: View {
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Palette.accent)
                 Button(L("Details")) { detail = record }
-                    .buttonStyle(.borderless).controlSize(.small)
+                    .buttonStyle(.bordered).controlSize(.small)
             }
         }
         .padding(12)
