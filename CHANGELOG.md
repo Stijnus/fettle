@@ -6,6 +6,17 @@ release, where the disk image, update ZIP and signed update feed are published.
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-15
+
+### Changed
+
+- UI polish across modules: aligned Settings pickers, a menu bar popover that no
+  longer clips when an alert is showing, count pills on Overview module cards,
+  matched card heights and cleaner Battery/Drives summaries in Mac Health, steady
+  trailing columns in the Uninstaller, and consistent bordered toolbar buttons.
+- Security and Optimize check cards share equal heights with bottom-aligned links.
+- Extensions groups Chromium and Firefox add-ons under one heading.
+
 ### Fixed
 
 - Partial-scan notices now explain how to repair a stale Full Disk Access grant
@@ -69,6 +80,7 @@ release, where the disk image, update ZIP and signed update feed are published.
   archive and updater fix shipped in 1.6.1, with the relaunch fix completed in
   1.6.2.
 
+[1.6.3]: https://github.com/Stijnus/purr/releases/tag/v1.6.3
 [1.6.2]: https://github.com/Stijnus/purr/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Stijnus/purr/releases/tag/v1.6.1
 [1.6.0]: https://github.com/Stijnus/purr/releases/tag/v1.6.0
