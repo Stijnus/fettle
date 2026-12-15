@@ -62,8 +62,7 @@ struct PrivacyView: View {
             .padding(.bottom, 12)
 
             if !model.isScanning, let entry = model.report?.firstUnreadable {
-                BannerView(icon: "lock", title: L("Partial scan"), message: entry.path + " · " + entry.reason,
-                           tint: Palette.amber, actionTitle: L("Open Privacy Settings"), action: { refreshOnReturn = true; SystemActions.openPrivacySettings() })
+                PartialScanBanner(entry: entry) { model.startScan() }
                     .padding(.horizontal, Layout.horizontalPadding)
                     .contentColumn()
                     .padding(.bottom, 10)

@@ -1030,6 +1030,21 @@ enum SelfTest {
             return "unreadable Trash reported"
         }
 
+        runner.test("permission denials explain how to repair a stale Full Disk Access grant") {
+            let previous = L10n.languageCode
+            defer { L10n.languageCode = previous }
+            L10n.languageCode = "en"
+            let entry = SkippedItem(path: "~/.Trash", reason: L("Permission denied"), category: .trash, unreadable: true)
+            let english = PermissionGuidance.partialScanMessage(for: entry)
+            try expect(english.hasPrefix("~/.Trash · Permission denied"), "permission context was lost")
+            try expect(english.contains("remove Purr from the list") && english.contains("add this copy again with +"), "repair steps missing")
+            let diskError = SkippedItem(path: "~/Library/Logs", reason: "Input/output error", category: .logs, unreadable: true)
+            try expect(!PermissionGuidance.partialScanMessage(for: diskError).contains("remove Purr"), "unrelated I/O errors got privacy steps")
+            L10n.languageCode = "nl"
+            try expect(PermissionGuidance.repairHint.contains("Verwijder Purr"), "Dutch repair steps missing")
+            return "remove and re-add guidance shown in both languages"
+        }
+
         runner.test("drive temperature converts NVMe Kelvin, deci-Kelvin and Celsius") {
             let ambient = HealthSampler.driveTemperatureCelsius(raw: 303)
             try expect(ambient != nil && abs(ambient! - 29.85) < 0.05, "Kelvin 303 wrong: \(String(describing: ambient))")

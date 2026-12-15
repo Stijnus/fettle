@@ -223,6 +223,14 @@ blocks the app, right-click it → **Open**, or run:
 xattr -dr com.apple.quarantine /Applications/Purr.app
 ```
 
+macOS ties Full Disk Access to the app's code signature. An ad hoc signature is
+unique to each build, so an update can leave the Full Disk Access switch looking
+enabled even though macOS is still checking the previous build. If Purr reports a
+partial scan while Full Disk Access is already on, remove Purr from the list with
+**–**, add the current app again with **+**, then return to Purr. Its scan refreshes
+automatically. Releases signed with a Developer ID Application certificate keep the
+same permission across updates.
+
 Requires macOS 14 Sonoma or later on Apple silicon.
 
 **Renamed from Fettle in 1.6.0.** Existing Fettle installs update in place and keep
@@ -283,6 +291,13 @@ open .build-release/Build/Products/Release/Purr.app
 
 The built app lands in `build/Purr.app` (ignored by git). Xcode 16 or later is
 required; the project is built and tested with Xcode 27.2 on macOS 27.3.
+
+`make` re-signs that local app with the first Developer ID Application or Apple
+Development identity in your keychain (or the identity in `SIGN_IDENTITY`). This
+keeps its designated requirement stable, so Full Disk Access survives rebuilds.
+Without such an identity the app stays ad hoc and the permission must be refreshed.
+When launching from Xcode, select your team under Signing & Capabilities for the
+same reason.
 
 ## Tests
 

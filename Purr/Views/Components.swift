@@ -492,6 +492,34 @@ struct BannerView: View {
     }
 }
 
+/// The shared notice for scans that could not read a protected location. It
+/// refreshes automatically when the person returns from System Settings, even
+/// if they switched away through another route.
+struct PartialScanBanner: View {
+    var entry: SkippedItem
+    var onRescan: () -> Void
+    @State private var rescanOnReturn = false
+
+    var body: some View {
+        BannerView(
+            icon: "lock",
+            title: L("Partial scan"),
+            message: PermissionGuidance.partialScanMessage(for: entry),
+            tint: Palette.amber,
+            actionTitle: L("Open Privacy Settings"),
+            action: {
+                rescanOnReturn = true
+                SystemActions.openPrivacySettings()
+            }
+        )
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard rescanOnReturn else { return }
+            rescanOnReturn = false
+            onRescan()
+        }
+    }
+}
+
 struct EmptyStateView: View {
     var icon: String
     var title: String

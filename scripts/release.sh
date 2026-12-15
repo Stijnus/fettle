@@ -65,6 +65,7 @@ if [[ -n "$IDENTITY" ]]; then
   SIGNED=developer-id
 else
   echo "==> No Developer ID identity found — signing ad hoc"
+  echo "WARNING: An ad hoc signature is tied to this exact build. Full Disk Access must be removed and granted again after every update. Use a Developer ID Application certificate for distributed releases." >&2
   codesign --force --sign - "$APP"
   SIGNED=adhoc
 fi

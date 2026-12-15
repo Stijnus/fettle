@@ -22,6 +22,7 @@ build:
 	@mkdir -p build
 	@rm -rf "$(APP)"
 	ditto "$(BUILT)" "$(APP)"
+	@./scripts/sign-local.sh "$(APP)"
 	@echo "Built $(APP)"
 
 test: build

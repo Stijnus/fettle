@@ -47,6 +47,7 @@ enum L10n {
         "Endpoint Security": "Eindpuntbeveiliging",
         "Endpoint Security Extension": "Extensie voor eindpuntbeveiliging",
         "Partial scan": "Gedeeltelijke scan",
+        "If Full Disk Access is already enabled, remove Purr from the list with –, add this copy again with +, then return here.": "Staat Volledige schijftoegang al aan? Verwijder Purr dan met – uit de lijst, voeg deze kopie opnieuw toe met + en kom daarna terug.",
         "Open Notification Settings": "Open meldingsinstellingen",
         "Open App": "Open app",
         "Still launching: %@": "Wordt nog gestart: %@",

@@ -29,8 +29,7 @@ struct DiskCleanupView: View {
         VStack(spacing: 0) {
             header
             if !model.isScanning, let entry = model.report?.firstUnreadable {
-                BannerView(icon: "lock", title: L("Partial scan"), message: entry.path + " · " + entry.reason,
-                           tint: Palette.amber, actionTitle: L("Open Privacy Settings"), action: { SystemActions.openPrivacySettings() })
+                PartialScanBanner(entry: entry) { model.startScan() }
                     .padding(.horizontal, Layout.horizontalPadding)
                     .contentColumn()
                     .padding(.bottom, 10)

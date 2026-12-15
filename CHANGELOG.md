@@ -4,6 +4,16 @@ Notable changes to **Purr**, the native macOS care utility formerly called Fettl
 This history starts with the rename in 1.6.0. Each version links to its GitHub
 release, where the disk image, update ZIP and signed update feed are published.
 
+## [Unreleased]
+
+### Fixed
+
+- Partial-scan notices now explain how to repair a stale Full Disk Access grant
+  after an ad hoc-signed update: remove Purr from the privacy list and add the
+  current copy again. Returning from System Settings now rescans automatically.
+- Local `make` builds are signed with a stable Developer ID or Apple Development
+  identity when one is available, so Full Disk Access survives rebuilds.
+
 ## [1.6.2] - 2026-12-14
 
 ### Fixed
